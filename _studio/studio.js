@@ -105,6 +105,10 @@ $('release').onclick=()=>action(async()=>{
   $('change-list').textContent=[r.commits,r.files.join('\n'),r.ignored.length?'不包含的新文件：\n'+r.ignored.join('\n'):''].filter(Boolean).join('\n\n');
   $('release-dialog').showModal();
 });
+$('login').onclick=()=>action(async()=>{
+  $('release-dialog').close();notify('请在 Git Credential Manager 打开的浏览器中登录 NingXia233。');
+  await api('login',{});notify('本机 Git 已完成登录。现在可以发布。');
+});
 $('confirm').onclick=()=>action(async()=>{
   $('release-dialog').close();notify('正在检查远端、构建并推送…');
   const r=await api('publish',{stamp:reviewStamp,message:$('commit').value});

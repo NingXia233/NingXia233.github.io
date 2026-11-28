@@ -22,7 +22,7 @@ Windows 下双击 [_studio/打开主页工作台.cmd](_studio/打开主页工作
 - 编辑入口 <http://127.0.0.1:4173/>，独立网站预览 <http://127.0.0.1:4174/>。两者都只监听回环地址。工具目录不进入生成站点。
 - 可逐章修改首页文字，也可编辑页面、相册和文章，或新建笔记和小说。**保存并预览**将文件写到本机，并用 Jekyll 重新生成实际网站。在其他编辑器修改文件后点**重新构建**。
 - **发布到 GitHub**列出本地领先的提交、已跟踪文件的改动和新文稿。新增的非文稿文件须先用 Git 跟踪，才会进入清单。确认后工作台检查远端、重新构建、提交并推送到 `origin/gh-pages`，线上部署状态见 [GitHub Actions](https://github.com/NingXia233/NingXia233.github.io/actions)。
-- 推送使用本机 Git Credential Manager。首次使用可能弹出 GitHub 登录。网络或认证失败后，已有提交保留，再次发布即可重试。远端有本地尚未整合的提交时会停止，不强推。
+- 推送使用本机 Git Credential Manager。可在发布清单中点**登录 GitHub**，在浏览器完成认证。工作台不接收或保存密码、令牌。网络或认证失败后，已有提交保留，再次发布即可重试。远端有本地尚未整合的提交时会停止，不强推。
 - 首页章节文字在 `_data/home.json`，太空渲染在 `_includes/cosmos.glsl` 和 `assets/js/cosmic-home.js`。黑洞外部保留 Schwarzschild 光线积分；遮蔽后剪接至地球是叙事镜头。
 
 ## 本地开发

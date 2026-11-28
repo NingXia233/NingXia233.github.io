@@ -117,7 +117,7 @@ async function publish({stamp,message}) {
     await git('commit','--only','-m',msg,'--',...after.files);
   }
   const commit=(await git('rev-parse','HEAD')).trim();
-  try { await git('push','origin',commit+':refs/heads/'+branch); }
+  try { await git('-c','credential.https://github.com.username=NingXia233','push','origin',commit+':refs/heads/'+branch); }
   catch(err) {throw Error('提交已保存在本机。登录本机 Git 或处理远端分歧后，可以再次发布。\n'+err.message);}
   return {commit};
 }
@@ -154,6 +154,10 @@ async function editor(req,res) {
     busy=true;
     try {
       const data=await body(req);
+      if(url.pathname==='/api/login') {
+        await run('git',['credential-manager','github','login','--username','NingXia233','--browser','--force'],300000);
+        return send(res,200,{ok:true});
+      }
       if(url.pathname==='/api/save') return send(res,200,await save(data));
       if(url.pathname==='/api/build') {await build(); return send(res,200,{ok:true});}
       if(url.pathname==='/api/publish') return send(res,200,await publish(data));
