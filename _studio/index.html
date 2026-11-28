@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>主页工作台 · 夏宁</title><link rel="stylesheet" href="/studio.css"></head>
+<body>
+<header><div class="identity"><span class="mark" aria-hidden="true">夏</span><div><h1>主页工作台</h1><small>NingXia233.github.io <span>/</span> gh-pages</small></div></div><button id="release" class="primary">发布到 GitHub ↗</button></header>
+<main><section class="editor" aria-label="内容编辑">
+<div class="section-heading"><h2>内容编辑</h2><button class="subtle" id="new">＋ 新文章</button></div>
+<label for="file">当前文稿</label><select id="file"></select>
+<div id="home-fields"><label for="chapter">主页章节</label><select id="chapter"><option>开场 · 太阳</option><option>物理 · 黑洞</option><option>写作 · 地球</option><option>动手做 · 空间站</option></select>
+<label for="title">标题</label><input id="title"><label for="subtitle">副标题</label><input id="subtitle"><label for="body">正文</label><textarea id="body" rows="5"></textarea></div>
+<div id="source-fields" hidden><label for="source">文稿源码</label><textarea id="source" spellcheck="false" rows="17"></textarea></div>
+<div class="actions"><button id="save" class="primary">保存并预览</button><span id="dirty">已保存</span></div>
+<output id="message" role="status" aria-live="polite"></output>
+</section>
+<section class="preview" aria-label="主页预览"><div class="section-heading"><h2>本地预览</h2><a id="open" href="#" target="_blank" rel="noopener">独立窗口 ↗</a></div>
+<div class="toolbar"><div class="switch" aria-label="预览尺寸"><button id="desktop" aria-pressed="true">桌面</button><button id="mobile" aria-pressed="false">手机</button></div><button id="refresh" class="subtle">重新构建 ↻</button></div>
+<div id="viewport"><iframe id="frame" title="本地网站预览"></iframe></div></section></main>
+<dialog id="new-dialog"><form id="new-form"><h2>新建文章</h2><label for="post-title">文章标题</label><input id="post-title" required maxlength="90"><label for="post-date">发布日期</label><input type="date" id="post-date" required><label for="category">分类</label><select id="category"><option value="notes">学习笔记</option><option value="novel">小说</option></select><div class="dialog-actions"><button type="button" data-close>取消</button><button class="primary">创建草稿</button></div></form></dialog>
+<dialog id="release-dialog"><h2>发布到 GitHub</h2><p>以下内容将同步到主页的 gh-pages 分支。</p><pre id="change-list"></pre><label for="commit">提交说明</label><input id="commit" value="更新个人主页"><div class="dialog-actions"><button data-close>取消</button><button id="confirm" class="primary">确认发布 ↗</button></div></dialog>
+<script type="module" src="/studio.js"></script></body></html>

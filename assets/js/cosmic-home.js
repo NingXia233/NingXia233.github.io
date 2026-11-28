@@ -62,7 +62,7 @@
   function flightView(now) {
     if (!flight) return shown;
     if (flight.start === null) return 1.045;
-    const elapsed = (now - flight.start) / 1280;
+    const elapsed = (now - flight.start) / 2380;
     if (elapsed >= 1 || Math.abs(target - flight.destination) > .20) {
       flight = null;
       return shown;
@@ -120,299 +120,45 @@
     update(true);
   }
 
-const cpuGiantRenderer = (() => {
-    const TAU = 2 * Math.PI;
-    const clamp = value => Math.max(0, Math.min(1, value));
-    const mix = (a, b, amount) => a + (b - a) * amount;
-    const curve = value => value * value * (3 - 2 * value);
-    let surface = null;
-
-    function hash(x, y, z) {
-      let n = Math.imul(x, 1597334677) ^ Math.imul(y, 3812015801) ^ Math.imul(z, 958689871);
-      n = Math.imul(n ^ n >>> 14, 2246822519);
-      return ((n ^ n >>> 13) >>> 0) / 4294967296;
+  // Images ship with the site. Both renderers keep a procedural first frame.
+  const maps = {};
+  const rasters = {};
+  const mapRoot = new URL('../img/cosmos/', document.currentScript.src);
+  function loadMaps() {
+    for (const [name,file] of Object.entries({ Galaxy:'galaxy', Solar:'sun', Globe:'earth', Clouds:'clouds' })) {
+      const image = new Image();
+      image.onload = () => {
+        maps[name] = image;
+        if (renderer && !renderer.fallback && !gl.isContextLost()) uploadMap(renderer, name, image);
+        update(true);
+      };
+      image.src = new URL(file+'.webp',mapRoot);
     }
+  }
 
-    function noise(x, y, z) {
-      const ix = Math.floor(x);
-      const iy = Math.floor(y);
-      const iz = Math.floor(z);
-      const u = curve(x - ix);
-      const v = curve(y - iy);
-      const w = curve(z - iz);
-      const near = mix(mix(hash(ix, iy, iz), hash(ix + 1, iy, iz), u),
-                       mix(hash(ix, iy + 1, iz), hash(ix + 1, iy + 1, iz), u), v);
-      const far = mix(mix(hash(ix, iy, iz + 1), hash(ix + 1, iy, iz + 1), u),
-                      mix(hash(ix, iy + 1, iz + 1), hash(ix + 1, iy + 1, iz + 1), u), v);
-      return mix(near, far, w);
-    }
-
-    // Semi-Lagrangian heat transport on a periodic-longitude photosphere.
-    // The prescribed flow consists of two moving cells from streamfunctions
-    // plus differential rotation. Diffusion competes with convective forcing.
-    const lon = 112, lat = 64;
-    let heat = new Float32Array(lon * lat);
-    let next = new Float32Array(heat.length);
-    const forcing = new Float32Array(heat.length);
-    let seeded = false;
-    let lastUpdate = -Infinity;
-
-    function heatSample(x, y) {
-      x = (x + lon) % lon;
-      y = Math.max(0, Math.min(lat - 1.001, y));
-      const x0 = x | 0, y0 = y | 0, right = (x0 + 1) % lon;
-      const row = y0 * lon, below = row + lon;
-      return mix(mix(heat[row + x0], heat[row + right], x - x0),
-                 mix(heat[below + x0], heat[below + right], x - x0), y - y0);
-    }
-
-    function seedHeat() {
-      for (let y = 0; y < lat; y++) {
-        for (let x = 0; x < lon; x++) {
-          const phase = x / lon * TAU;
-          const a = Math.cos(phase), b = Math.sin(phase);
-          const w = y * .126;
-          const broad = noise(6 + a * 3.6, b * 3.6 + 4.0, w);
-          const cells = noise(a * 12.5 + broad * 2.8, b * 12.5 + 11, w * 3.15);
-          const spots = noise(a * 23.5 + 8.0, b * 23.5 + cells * 2, w * 7.1);
-          const i = y * lon + x;
-          forcing[i] = .17 + .43 * broad + .23 * cells + .16 * spots;
-          heat[i] = forcing[i];
-        }
-      }
-      seeded = true;
-    }
-
-    function evolve(time) {
-      const fx = TAU * 4 / lon, fy = TAU * 2.4 / lat;
-      const gx = TAU * 7 / lon, gy = TAU * 3.3 / lat;
-      for (let y = 0; y < lat; y++) {
-        const row = y * lon;
-        const high = Math.min(lat - 1, y + 1) * lon;
-        const low = Math.max(0, y - 1) * lon;
-        const ay = y * fy - time * .53;
-        const by = y * gy + time * .61;
-        const sinA = Math.sin(ay), cosA = Math.cos(ay);
-        const sinB = Math.sin(by), cosB = Math.cos(by);
-        const spin = .12 + .31 * Math.sin(Math.PI * (y + .5) / lat) ** 2;
-        for (let x = 0; x < lon; x++) {
-          const ax = x * fx + time * .47, bx = x * gx - time * .76;
-          const u = spin + 2.34 * fy * Math.sin(ax) * cosA + .91 * gy * Math.sin(bx) * cosB;
-          const v = -2.34 * fx * Math.cos(ax) * sinA - .91 * gx * Math.cos(bx) * sinB;
-          const i = row + x;
-          const neighborhood = (heat[row + (x + lon - 1) % lon] + heat[row + (x + 1) % lon]
-                               + heat[high + x] + heat[low + x]) * .25;
-          const transported = mix(heatSample(x - u, y - v), neighborhood, .018);
-          const buoyant = forcing[i] + .052 * Math.sin(bx + by * .64);
-          next[i] = mix(transported, buoyant, .047);
-        }
-      }
-      [heat, next] = [next, heat];
-    }
-
-    function imagePlane(size) {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size;
-      const ink = canvas.getContext('2d');
-      if (!ink) return null;
-      const frame = ink.createImageData(size, size);
-      const points = [];
-      const half = size * .5;
-      for (let j = 0; j < size; j++) {
-        for (let i = 0; i < size; i++) {
-          const x = (i + .5 - half) / (half - 1);
-          const y = (j + .5 - half) / (half - 1);
-          const radius = Math.hypot(x, y);
-          const edge = clamp((1 - radius) * half + .5);
-          if (!edge) continue;
-          const z = Math.sqrt(Math.max(0, 1 - radius * radius));
-          const limb = .48 + .52 * z ** .43;
-          const u = (.5 + Math.atan2(x, z) / TAU) * lon;
-          const v = (.5 + Math.asin(y) / Math.PI) * (lat - 1);
-          points.push({ offset: (j * size + i) * 4, x, y, z, limb, u, v });
-          frame.data[(j * size + i) * 4 + 3] = 255 * edge;
-        }
-      }
-      return { canvas, ink, frame, points };
-    }
-
-    function liveSurface(time, mobile) {
-      if (!surface) surface = imagePlane(mobile ? 150 : 208);
-      if (!surface) return null;
-      if (time >= lastUpdate && time - lastUpdate < .045) return surface.canvas;
-      if (!seeded) seedHeat();
-      evolve(time);
-      lastUpdate = time;
-      const { canvas, ink, frame, points } = surface;
-      const pixels = frame.data;
-      const along = time * 1.23;
-      const microShift = time * .85;
-      for (const p of points) {
-        const { offset, x, y, z, limb, u, v } = p;
-        const cell = heatSample((u + along) % lon, v);
-        const swirl = noise(15 + x * 7.8 + time * .22, 7 + y * 7.8, 13 + z * 7.8);
-        const granule = noise(6 + x * 32 + microShift + swirl * 2.3,
-                              2 + y * 32 - swirl * 2.0, 12 + z * 32);
-        const fiber = noise(9 + x * 58 + granule * 1.5, y * 51 + microShift, 13 + z * 51);
-        const granular = .6 * granule + .4 * fiber;
-        const curled = 1 - Math.abs(granule * 2 - 1);
-        const brightness = clamp((cell - .27) * 1.88 + granular * .35 + curled ** 4 * .092);
-        const fire = brightness * Math.sqrt(brightness);
-        const hot = brightness * fire;
-        const rim = Math.max(0, 1 - z * 5) * (.15 + .13 * granular);
-        pixels[offset] = (69 + 183 * brightness + 88 * hot) * limb + 225 * rim;
-        pixels[offset + 1] = (9 + 49 * brightness + 167 * hot) * limb + 102 * rim;
-        pixels[offset + 2] = (16 + 12 * brightness + 55 * hot) * limb + 26 * rim;
-      }
-      ink.putImageData(frame, 0, 0);
-      return canvas;
-    }
-
-    const ejecta = Array.from({ length: 14 }, (_, i) => ({
-      angle: i / 14 * TAU + (hash(i, 371, 83) - .5) * .61,
-      span: .08 + hash(i, 129, 932) * .16,
-      reach: .082 + hash(i, 349, 100) ** 2 * .35,
-      speed: .34 + hash(i, 20, 311) * .83,
-      phase: hash(i, 83, 371) * TAU,
-      strength: .33 + .67 * hash(i, 210, 193) ** .58
-    }));
-
-    function flarePath(ctx, radius, angle, span, rise, lean, from = 0, to = 1) {
-      const count = Math.max(4, Math.ceil((to - from) * 22));
-      ctx.beginPath();
-      for (let i = 0; i <= count; i++) {
-        const u = mix(from, to, i / count);
-        const envelope = Math.sin(Math.PI * u) ** .83;
-        const twist = Math.sin(18 * u + angle * 4) * .052 + Math.sin(37 * u + span * 11) * .018;
-        const lift = envelope * (1 + twist);
-        const azimuth = angle + (u * 2 - 1) * span + lean * lift;
-        const distance = radius * (.987 + rise * lift);
-        const x = Math.cos(azimuth) * distance;
-        const y = Math.sin(azimuth) * distance;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-    }
-
-    function drawCorona(ctx, radius, time) {
-      const corona = ctx.createRadialGradient(0, 0, radius * .68, 0, 0, radius * 2.45);
-      corona.addColorStop(0, 'transparent');
-      corona.addColorStop(.18, '#ff4a1824');
-      corona.addColorStop(.34, '#fa54192d');
-      corona.addColorStop(.46, '#f5221519');
-      corona.addColorStop(.67, '#ca13240c');
-      corona.addColorStop(1, 'transparent');
-      ctx.fillStyle = corona;
-      ctx.fillRect(-radius * 2.46, -radius * 2.46, radius * 4.92, radius * 4.92);
-
-      const strands = 11;
-      for (let i = 0; i < strands; i++) {
-        const arc = i / strands * TAU;
-        const drift = Math.sin(time * .45 + i * 2.4);
-        const span = .24 + .07 * Math.sin(i * 13);
-        const x = Math.cos(arc) * radius * 1.06;
-        const y = Math.sin(arc) * radius * 1.06;
-        const plume = ctx.createRadialGradient(x, y, radius * .02, x, y, radius * (.22 + span));
-        plume.addColorStop(0, '#ff683428');
-        plume.addColorStop(.36, '#ff431512');
-        plume.addColorStop(1, 'transparent');
-        ctx.save();
-        ctx.globalAlpha *= .36 + .33 * drift ** 2;
-        ctx.fillStyle = plume;
-        ctx.fillRect(x - radius * .6, y - radius * .6, radius * 1.2, radius * 1.2);
-        ctx.restore();
-      }
-    }
-
-    function drawArches(ctx, radius, time, mobile) {
-      const quality = mobile ? 2 : 4;
-      ctx.lineCap = 'round';
-      for (const [index, flare] of ejecta.entries()) {
-        if (mobile && index % 3 === 1) continue;
-        const pulse = time * flare.speed + flare.phase;
-        const intensity = .36 + .64 * (.5 + .5 * Math.sin(pulse)) ** 1.55;
-        const rise = flare.reach * (.55 + .68 * intensity);
-        const angle = flare.angle + Math.sin(pulse * .57) * .019;
-        const lean = Math.sin(pulse * .71) * .072;
-        ctx.save();
-        ctx.globalAlpha *= intensity * flare.strength;
-        const x = Math.cos(angle) * radius * 1.015;
-        const y = Math.sin(angle) * radius * 1.015;
-        const heat = ctx.createRadialGradient(x, y, 0, x, y, radius * (.12 + rise * .72));
-        heat.addColorStop(0, '#ffac50cd');
-        heat.addColorStop(.24, '#ff6b337c');
-        heat.addColorStop(.54, '#ff49162e');
-        heat.addColorStop(1, 'transparent');
-        ctx.fillStyle = heat;
-        ctx.fillRect(x - radius * .52, y - radius * .52, radius * 1.04, radius * 1.04);
-
-        for (let thread = 0; thread < quality; thread++) {
-          const proportion = thread / quality;
-          const reach = rise * (.62 + proportion * .59);
-          const azimuth = angle + (proportion - .5) * .096;
-          const width = flare.span * (.76 + proportion * .51);
-          flarePath(ctx, radius, azimuth, width, reach, lean - proportion * .06);
-          ctx.lineWidth = Math.max(.43, radius * (.031 - proportion * .012));
-          ctx.strokeStyle = '#ff3c1731';
-          ctx.stroke();
-          ctx.lineWidth = Math.max(.3, radius * (.009 - proportion * .004));
-          ctx.strokeStyle = thread === quality - 1 ? '#ffb16199' : '#ff603981';
-          ctx.stroke();
-
-          const runner = .38 + .25 * Math.sin(pulse * 1.6 + thread * .86);
-          flarePath(ctx, radius, azimuth, width, reach, lean - proportion * .06, runner, Math.min(1, runner + .22));
-          ctx.lineWidth = Math.max(.25, radius * .004);
-          ctx.strokeStyle = '#ffcd8ea4';
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-    }
-
-    function drawSunspots(ctx, radius, time) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(0, 0, radius * .999, 0, TAU);
-      ctx.clip();
+  function drawCpuGiant(ctx,{x,y,r,time,opacity}) {
+    ctx.save();
+    ctx.globalAlpha *= opacity;
+    const halo = ctx.createRadialGradient(x,y,r*.88,x,y,2.2*r);
+    halo.addColorStop(0,'#f79b3790');
+    halo.addColorStop(.17,'#f08a294a');
+    halo.addColorStop(.48,'#d66d1620');
+    halo.addColorStop(1,'transparent');
+    ctx.fillStyle = halo;
+    ctx.fillRect(x-2.2*r,y-2.2*r,4.4*r,4.4*r);
+    ctx.fillStyle = maps.Solar ? '#572800' : '#e89e42';
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill();
+    if (maps.Solar) {
+      ctx.translate(x,y);
+      ctx.rotate(.018*Math.sin(time*.065));
       ctx.globalCompositeOperation = 'screen';
-      for (let i = 0; i < 6; i++) {
-        const glow = .19 + .22 * (.5 + .5 * Math.sin(time * (.63 + i * .047) + i * 1.83));
-        const x = radius * (hash(i, 198, 214) * 1.3 - .65);
-        const y = radius * (hash(i, 202, 93) * 1.3 - .65);
-        const size = radius * (.17 + hash(i, 239, 37) * .13);
-        const active = ctx.createRadialGradient(x, y, 0, x, y, size);
-        active.addColorStop(0, 'rgba(255, 92, 24, ' + glow + ')');
-        active.addColorStop(.35, 'rgba(221, 56, 22, ' + glow * .72 + ')');
-        active.addColorStop(1, 'transparent');
-        ctx.fillStyle = active;
-        ctx.fillRect(x - size, y - size, size * 2, size * 2);
-      }
-      ctx.restore();
+      ctx.filter = 'brightness(1.6) saturate(1.15)';
+      const span = r/.385;
+      ctx.drawImage(maps.Solar,-span/2,-span/2,span,span);
     }
-
-    return function draw(ctx, { x, y, r, time, opacity, mobile }) {
-      if (r < 1 || opacity <= .001) return;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.globalAlpha *= clamp(opacity);
-      drawCorona(ctx, r, time);
-      const live = liveSurface(time, mobile);
-      if (live) {
-        ctx.drawImage(live, -r, -r, r * 2, r * 2);
-      } else {
-        ctx.fillStyle = '#b73219';
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, TAU);
-        ctx.fill();
-      }
-      drawSunspots(ctx, r, time);
-      drawArches(ctx, r, time, mobile);
-      ctx.restore();
-    };
-  })();
-
-  function drawCpuGiant(ctx, scene) {
-    cpuGiantRenderer(ctx, scene);
+    ctx.restore();
   }
 
 // Canvas fallback. The cached values are inverse radii along numerically
@@ -464,8 +210,8 @@ const drawCpuHole = (() => {
     const sc=surface.getContext('2d');
     pixels=sc.createImageData(w,h);
     const rgba=pixels.data;
-    const mu=.145+.075*view, sini=Math.sqrt(1-mu*mu);
-    const roll=.105+.045*view, cr=Math.cos(roll), sr=Math.sin(roll);
+    const mu=.205-.13*view, sini=Math.sqrt(1-mu*mu);
+    const roll=-.21+.18*view, cr=Math.cos(roll), sr=Math.sin(roll);
     const sample=[], ids=[];
     for(let y=0; y<h; y++) {
       const py=((h-1)*.5-y)/res;
@@ -493,7 +239,7 @@ const drawCpuHole = (() => {
           const gold=smooth(.28,.8,heat), cream=smooth(.65,1.39,heat);
           const skyG=(.15+.37*gold)*(1-cream)+.86*cream;
           const skyB=(.032+.148*gold)*(1-cream)+.66*cream;
-          const lr=Math.log(r), flux=tr*opacity*3.85*Math.pow(9.2*inv,1.72)*g*g*g;
+          const lr=Math.log(r), flux=tr*opacity*6.2*Math.pow(1-Math.sqrt(6*inv),.55)*Math.pow(9.2*inv,1.92)*g*g*g;
           sample.push(flux,skyG,skyB,lr,az,3*omega,2*az+5.8*lr,3*az-6.5*lr,16*lr,40*lr);
           tr*=1-opacity;
         }
@@ -520,7 +266,9 @@ const drawCpuHole = (() => {
         const broad=.5+.5*Math.sin(a[n+8]+warp);
         const middle=Math.sin(a[n+9]+1.8*warp+.6*Math.sin(ph+a[n+3]));
         const fine=Math.sin(93*a[n+3]+3.6*warp+1.3*middle);
-        const density=.63+.3*broad+.115*eddy+.13*middle+.075*fine;
+        const streak=Math.sin(73*a[n+3]+7*Math.sin(5*ph+13*a[n+3])+.8*middle);
+        const grain=Math.sin(118*a[n+3]+2*streak+11*ph);
+        const density=.62+.19*broad+.17*eddy+.10*middle+.12*fine+.16*streak+.12*grain;
         const value=a[n]*density;
         r+=value;g+=value*a[n+1];b+=value*a[n+2];
       }
@@ -591,11 +339,6 @@ const drawCpuHole = (() => {
 })();
 
 const cpuPlanetRenderer = (() => {
-  const africa = [[-6.0,35.0],[3.0,36.0],[10.0,37.0],[12.0,33.0],[22.0,32.0],[31.0,31.0],[33.0,24.0],[39.0,15.0],[43.0,12.0],[51.0,12.0],[49.0,5.0],[43.0,-1.0],[40.0,-11.0],[36.0,-20.0],[31.0,-30.0],[20.0,-35.0],[16.0,-29.0],[12.0,-18.0],[13.0,-7.0],[8.0,4.0],[0.0,5.0],[-9.0,5.0],[-17.0,14.0],[-14.0,25.0]];
-  const south = [[-79.0,9.0],[-74.0,12.0],[-68.0,11.0],[-62.0,10.0],[-57.0,6.0],[-50.0,1.0],[-44.0,-2.0],[-35.0,-6.0],[-37.0,-13.0],[-39.0,-20.0],[-45.0,-24.0],[-49.0,-28.0],[-52.0,-34.0],[-58.0,-38.0],[-63.0,-42.0],[-65.0,-49.0],[-67.0,-55.0],[-73.0,-52.0],[-74.0,-42.0],[-72.0,-29.0],[-70.0,-18.0],[-76.0,-12.0],[-81.0,-6.0],[-78.0,1.0]];
-  const north = [[-153.0,60.0],[-163.0,65.0],[-154.0,71.0],[-134.0,70.0],[-126.0,73.0],[-103.0,75.0],[-89.0,73.0],[-83.0,65.0],[-76.0,70.0],[-65.0,61.0],[-57.0,54.0],[-66.0,44.0],[-75.0,36.0],[-81.0,26.0],[-86.0,30.0],[-96.0,25.0],[-97.0,19.0],[-87.0,21.0],[-86.0,14.0],[-79.0,10.0],[-86.0,9.0],[-104.0,21.0],[-120.0,33.0],[-135.0,56.0]];
-  const eurasia = [[-10.0,43.0],[-9.0,36.0],[2.0,42.0],[12.0,45.0],[18.0,39.0],[27.0,40.0],[36.0,36.0],[35.0,30.0],[44.0,13.0],[57.0,24.0],[66.0,25.0],[75.0,19.0],[79.0,8.0],[89.0,22.0],[99.0,10.0],[106.0,20.0],[123.0,31.0],[139.0,51.0],[178.0,65.0],[161.0,72.0],[112.0,75.0],[52.0,72.0],[22.0,71.0],[4.0,56.0]];
-
   let world = null;
   let moon = null;
   const mix = (a,b,t) => a + (b-a)*t;
@@ -629,40 +372,8 @@ const cpuPlanetRenderer = (() => {
     return .63*noise(x,y)+.27*noise(x*2.14+11,y*2.24+5)+.10*noise(x*4.52-8,y*4.43-6);
   }
 
-  function outline(x,y,border) {
-    let inside = false;
-    let distance = 1000;
-    let a = border[border.length-1];
-    for (const b of border) {
-      const ux = b[0]-a[0];
-      const uy = b[1]-a[1];
-      const vx = x-a[0];
-      const vy = y-a[1];
-      if ((a[1]>y)!==(b[1]>y) && ((uy>0)===(ux*vy-uy*vx>0))) inside = !inside;
-      const h = clip((ux*vx+uy*vy)/Math.max(.001,ux*ux+uy*uy));
-      distance = Math.min(distance,(vx-ux*h)**2+(vy-uy*h)**2);
-      a = b;
-    }
-    return Math.sqrt(distance)*(inside?-1:1);
-  }
-
   function ellipse(x,y,cx,cy,rx,ry) {
     return (Math.hypot((x-cx)/rx,(y-cy)/ry)-1)*Math.min(rx,ry);
-  }
-
-  function landDistance(x,y) {
-    let distance = 12;
-    if (x>-25 && x<58 && y>-43 && y<45) {
-      distance = Math.min(outline(x,y,africa),ellipse(x,y,47,-20,2.2,6.3));
-    }
-    if (x>-89 && x<-28 && y<18 && y>-62) distance = Math.min(distance,outline(x,y,south));
-    if (x<-49 && y>4) distance = Math.min(distance,outline(x,y,north));
-    if (x>-19 && y>5) {
-      distance = Math.min(distance,outline(x,y,eurasia),ellipse(x,y,-3.4,55,3,5.1),
-        ellipse(x,y,-7.7,53,1.65,2.8),ellipse(x,y,15,65,5.2,7.6));
-    }
-    if (x>-81 && x<-14 && y>50) distance = Math.min(distance,ellipse(x,y,-43,72,15,10.6));
-    return Math.min(distance,y+69+3*Math.sin(x*.033));
   }
 
   function createPage(size) {
@@ -674,13 +385,10 @@ const cpuPlanetRenderer = (() => {
 
   function setupEarth(size) {
     const page = createPage(size);
-    page.geometry = new Float32Array(size*size*7);
-    page.latitude = new Float32Array(size*size);
+    page.geometry = new Float32Array(size*size*4);
     page.last = -Infinity;
     const { data } = page.pixels;
-    const angle = Math.PI/180;
-    const tilt=.17, center=-.22;
-    const ct=Math.cos(tilt), st=Math.sin(tilt), cc=Math.cos(center), sc=Math.sin(center);
+    const ct=Math.cos(.25), st=Math.sin(.25);
     for (let y=0;y<size;y++) {
       const dy=1-(y+.5)*2/size;
       for (let x=0;x<size;x++) {
@@ -689,33 +397,11 @@ const cpuPlanetRenderer = (() => {
         const r2=dx*dx+dy*dy;
         if (r2>=1) continue;
         const z=Math.sqrt(1-r2);
-        const lat = Math.asin(dy*ct+z*st);
-        const forward = z*ct-dy*st;
-        const lon = Math.atan2(dx*cc+forward*sc,forward*cc-dx*sc);
-        const longitude=lon/angle;
-        const latitude=lat/angle;
-        const wr=detail(lon*42+27,lat*43-16);
-        const ridge=detail(lon*17+16,lat*18+9);
-        const wv=noise(lon*39+6,lat*40+22);
-        const dist = landDistance(longitude+(wr-.5)*2.1,latitude+(wv-.5)*2.0);
-        const solid = 1-smooth(-.55,.65,dist);
-        const sand = clip(smooth(11,29,latitude)*(1-smooth(31,43,latitude))
-          *smooth(-21,-9,longitude)*(.73+.34*ridge)+.21*smooth(.49,.72,ridge));
-        const iced=smooth(61,82,Math.abs(latitude)+(ridge-.5)*8);
-        const nearSea=Math.exp(-Math.max(0,dist)*.70);
-        const lr=mix(mix(.033,.49,sand),.67,iced);
-        const lg=mix(mix(.103,.30,sand),.75,iced);
-        const lb=mix(mix(.043,.12,sand),.84,iced);
-        const relief=.74+.43*wr+.17*ridge;
-        const g=pixel*7;
-        page.geometry[g]=mix(.004+.021*nearSea,lr*relief,solid);
-        page.geometry[g+1]=mix(.027+.112*nearSea,lg*relief,solid);
-        page.geometry[g+2]=mix(.107+.141*nearSea,lb*relief,solid);
-        page.geometry[g+3]=lon;
-        page.geometry[g+4]=lat;
-        page.geometry[g+5]=-.49*dx+.36*dy+.79*z;
-        page.geometry[g+6]=(1-z)**3.1;
-        page.latitude[pixel]=Math.sin(lat);
+        const k=pixel*4;
+        page.geometry[k]=Math.atan2(dx,z*ct-dy*st);
+        page.geometry[k+1]=Math.asin(dy*ct+z*st);
+        page.geometry[k+2]=-.835*dx+.349*dy+.426*z;
+        page.geometry[k+3]=(1-z)**3.5;
         data[pixel*4+3]=Math.min(255,(1-Math.sqrt(r2))*size*142);
       }
     }
@@ -723,32 +409,37 @@ const cpuPlanetRenderer = (() => {
   }
 
   function earthFrame(time, mobile) {
-    const size=mobile?154:194;
+    const size=mobile?208:320;
     if (!world || world.size!==size) world=setupEarth(size);
-    if (time-world.last<.095 && time>=world.last) return world.canvas;
+    if (time-world.last<.12 && time>=world.last) return world.canvas;
     world.last=time;
-    const { geometry, latitude, pixels, ink }=world;
+    for (const name of ['Globe','Clouds']) {
+      if (!rasters[name] && maps[name]) {
+        const tile=document.createElement('canvas');
+        tile.width=maps[name].width;
+        tile.height=maps[name].height;
+        const brush=tile.getContext('2d');
+        brush.drawImage(maps[name],0,0);
+        rasters[name]=brush.getImageData(0,0,tile.width,tile.height);
+      }
+    }
+    const { geometry, pixels, ink }=world;
     const { data }=pixels;
-    const windPhase=time*.123;
-    for (let i=0;i<latitude.length;i++) {
-      const k=i*4;
-      if (data[k+3]===0) continue;
-      const g=i*7;
-      const lat=latitude[i];
-      const lon=geometry[g+3]+windPhase*(1+.6*lat*lat);
-      const y=geometry[g+4];
-      const sweeping=noise(lon*4.3+6.8,y*5.4+10.3);
-      const u=lon*10.3+sweeping*3.4+4.0;
-      const v=y*20.2+sweeping*1.5+17.0;
-      const vapor=detail(u,v);
-      const clouds=smooth(.47,.70,vapor*(.935+.112*Math.sin(lat*25+sweeping*5)));
-      const shade=1-.22*clouds;
-      const lit=.035+1.02*smooth(-.16,.71,geometry[g+5]);
-      const dusk=smooth(-.21,.28,geometry[g+5]);
-      const limb=geometry[g+6]*dusk;
-      data[k]=tone(mix(geometry[g]*shade,.83,clouds*.93)*lit+.046*limb);
-      data[k+1]=tone(mix(geometry[g+1]*shade,.91,clouds*.93)*lit+.21*limb);
-      data[k+2]=tone(mix(geometry[g+2]*shade,1.06,clouds*.93)*lit+.57*limb);
+    const atlas=rasters.Globe, weather=rasters.Clouds;
+    for (let k=0;k<data.length;k+=4) {
+      if (!data[k+3]) continue;
+      const lon=geometry[k]+.29+.006*time, lat=geometry[k+1];
+      const u=.5+lon/(2*Math.PI), v=clip(.5-lat/Math.PI);
+      const index=(map,longitude)=>4*(Math.min(map.height-1,Math.floor(v*map.height))*map.width+
+        Math.floor((longitude-Math.floor(longitude))*map.width));
+      const cloud=weather ? .88*weather.data[index(weather,u+time*.00018)]/255 : 0;
+      const lit=.065+1.12*Math.max(0,geometry[k+2])**.55;
+      const rim=geometry[k+3]*smooth(-.18,.27,geometry[k+2]);
+      const offset=atlas ? index(atlas,u) : 0;
+      for (let c=0;c<3;c++) {
+        const ground=atlas ? atlas.data[offset+c] : 20+22*c;
+        data[k+c]=mix(ground,234+7*c,cloud)*lit+(10+26*c)*rim;
+      }
     }
     ink.putImageData(pixels,0,0);
     return world.canvas;
@@ -806,15 +497,15 @@ const cpuPlanetRenderer = (() => {
     ctx.globalAlpha*=opacity;
     const approach=clip(stage);
     const drift=Math.sin(time*.071+approach*.72);
-    const moonR=r*(.212-.024*approach);
+    const moonR=r*(.152-.022*approach);
     const away=width-x<r*1.51?-1:1;
     const moonX=Math.min(width-moonR*1.12,Math.max(moonR*1.12,x+away*r*(1.37+approach*.08+drift*.045)));
     const moonY=Math.max(moonR*1.22,y-r*(.66+.15*approach));
     ctx.drawImage(moonFrame(),moonX-moonR,moonY-moonR,moonR*2,moonR*2);
 
-    const haze=ctx.createRadialGradient(x,y,r*.93,x,y,r*1.145);
+    const haze=ctx.createRadialGradient(x,y,r*.93,x,y,r*1.056);
     haze.addColorStop(0,'rgba(79,157,247,0)');
-    haze.addColorStop(.30,'rgba(95,172,255,.77)');
+    haze.addColorStop(.30,'rgba(95,172,255,.53)');
     haze.addColorStop(.44,'rgba(65,141,239,.46)');
     haze.addColorStop(.67,'rgba(40,105,212,.12)');
     haze.addColorStop(1,'rgba(40,105,212,0)');
@@ -832,7 +523,7 @@ function drawCpuPlanets(ctx, scene) {
   const softwareCanvas = document.querySelector('.stage .software');
   const ink = softwareCanvas.getContext('2d');
   const cpuStars = [];
-  const cpuChannels = [];
+
   const cpuColors = [
     ['#09060e','#240d16','#571c17'],
     ['#06080f','#11101f','#211426'],
@@ -855,17 +546,6 @@ function drawCpuPlanets(ctx, scene) {
       x: 0,y: 0,alpha: 0
     });
   }
-  for (let i = 0; i < 126; i++) {
-    const seed = i * 11;
-    cpuChannels.push({
-      azimuth: grainSeed(seed + 6) * Math.PI * 2,
-      depth: grainSeed(seed + 7),
-      speed: .42 + grainSeed(seed + 8) * 1.27,
-      bend: .26 + grainSeed(seed + 9) * .74,
-      light: .17 + grainSeed(seed + 10) ** 1.5 * .83
-    });
-  }
-
   function cpuSky(target,look,mode,time,progress,lens=0) {
     const first = cpuColors[Math.floor(mode)];
     const second = cpuColors[Math.ceil(mode)];
@@ -886,6 +566,16 @@ function drawCpuPlanets(ctx, scene) {
     target.fillStyle = field;
     target.fillRect(0,0,width,height);
     target.save();
+    if (maps.Galaxy) {
+      const scale = Math.max(width*1.35,height*2.02+width*.93);
+      target.save();
+      target.translate(width*.54,height*.48);
+      target.rotate(-.39);
+      target.globalCompositeOperation='screen';
+      target.globalAlpha=.55;
+      target.drawImage(maps.Galaxy,-scale*(.53-progress*.009),-scale*.25,scale,scale*.5);
+      target.restore();
+    }
     for (let i = 0; i < cpuStars.length; i++) {
       const star = cpuStars[i];
       star.x = ((star.rawX + 1 - progress * .018 * (1 + star.size)) % 1) * width;
@@ -909,159 +599,30 @@ function drawCpuPlanets(ctx, scene) {
     });
   }
 
-  function cpuCaustics(target,cx,cy,u,time,opacity) {
-    const unit = Math.min(width,height);
-    const span = Math.hypot(width,height) * .85;
-    const opening = fadeBetween(.425,.66,u);
-    const blowout = fadeBetween(.47,.64,u) * (1 - fadeBetween(.76,.94,u));
-    const depth = u * 6.2;
-    const shell = unit * (.105 + opening * .29);
-    const roll = .33 + .73 * u;
-    target.save();
-    target.translate(cx,cy);
-    target.rotate(roll);
-    target.scale(1,.83);
-    target.globalCompositeOperation = 'screen';
-    const fog = target.createRadialGradient(0,0,0,0,0,unit*.83);
-    fog.addColorStop(0,opening > .5 ? '#38599c' : '#381334');
-    fog.addColorStop(.31,opening > .5 ? '#183265' : '#2a1328');
-    fog.addColorStop(1,'transparent');
-    target.globalAlpha = opacity * (.50 + .3 * blowout);
-    target.fillStyle = fog;
-    target.fillRect(-span,-span,span*2,span*2);
-
-    const filtered = target.createRadialGradient(0,0,unit*.01,0,0,span);
-    filtered.addColorStop(0,opening > .5 ? '#b9eeff' : '#ffd6a1');
-    filtered.addColorStop(.24,opening > .5 ? '#658cff' : '#e0896a');
-    filtered.addColorStop(.63,opening > .5 ? '#9b7bff' : '#bd5e91');
-    filtered.addColorStop(1,'transparent');
-    target.strokeStyle = filtered;
-    const amount = compact.matches ? 72 : cpuChannels.length;
-    for (let j = 0; j < amount; j++) {
-      const jet = cpuChannels[j];
-      const flow = (jet.depth + depth * jet.speed) % 1;
-      const r0 = unit * (.031 + flow ** 1.85 * .65);
-      const d = (unit * (.17 + .27 * (1 - flow)) + span * flow * .65) * jet.speed;
-      const strength = opacity * jet.light * (.29 + .51 * blowout) *
-        (.57 + .43 * Math.sin(j*.54 + time*.37 + depth)**2);
-      target.globalAlpha = strength;
-      target.beginPath();
-      for (let k = 0; k <= 18; k++) {
-        const step = k/18;
-        const r = r0 + d * step;
-        const phi = jet.azimuth + Math.log(.06 + r/unit) * (jet.bend + .48*u) +
-          .15*Math.sin(step*4.8 + depth*.93 + jet.depth*3.2);
-        const x = r * Math.cos(phi), y = r * Math.sin(phi);
-        if (k === 0) target.moveTo(x,y);
-        else target.lineTo(x,y);
-      }
-      target.lineWidth = .58 + 1.31 * flow + 2.1 * blowout * jet.light;
-      target.stroke();
-      if (j % 4 === 0) {
-        target.globalAlpha *= .21;
-        target.lineWidth *= 4.1;
-        target.stroke();
-      }
+  function cpuPass(ctx,look,earth,u,time) {
+    if (u < .59) {
+      cpuSky(ctx,look,1,time,1+u,1);
+      const view=fadeBetween(0,.58,u);
+      ctx.save();
+      ctx.translate(look.x,look.y);
+      ctx.rotate(.23*view);
+      drawCpuHole(ctx,{x:0,y:0,r:look.r,width,height,time,view,
+        stars:cpuStars.map(star=>({...star,x:star.x-look.x,y:star.y-look.y}))});
+      ctx.restore();
+      ctx.fillStyle='rgba(1,2,5,'+fadeBetween(.42,.59,u)+')';
+      ctx.fillRect(0,0,width,height);
+      return;
     }
-
-    if (blowout > .002) {
-      const glow = target.createRadialGradient(0,0,0,0,0,shell*1.65);
-      glow.addColorStop(0,'#effbff');
-      glow.addColorStop(.18,'#bae4ff');
-      glow.addColorStop(.38,'#6897ef8a');
-      glow.addColorStop(.71,'#364f9136');
-      glow.addColorStop(1,'transparent');
-      target.globalAlpha = blowout * opacity * .91;
-      target.fillStyle = glow;
-      target.fillRect(-shell*1.65,-shell*1.65,shell*3.3,shell*3.3);
-
-      for (let band = 0; band < 11; band++) {
-        const radius = shell * (.70 + band*.062);
-        target.globalAlpha = opacity * blowout * (.55 - band*.031);
-        target.strokeStyle = ['#a2d3ff','#d8f7ff','#9c9dff'][band % 3];
-        target.lineWidth = .85 + band * .115;
-        target.beginPath();
-        for (let k = 0; k <= 90; k++) {
-          const theta = k / 90 * Math.PI*2;
-          const wave = 1 + .13*Math.sin(theta*3 + u*5 + band*.07) +
-            .049*Math.cos(theta*7 + depth*.83 - band*.12);
-          const x = radius*wave * Math.cos(theta);
-          const y = radius*wave * Math.sin(theta);
-          if (k === 0) target.moveTo(x,y);
-          else target.lineTo(x,y);
-        }
-        target.closePath();
-        target.stroke();
-      }
-    }
-    target.restore();
-  }
-
-  function tracePortalExit(target,look,radius,relax,u) {
-    target.beginPath();
-    for (let k = 0; k <= 90; k++) {
-      const a = k / 90 * Math.PI * 2;
-      const r = radius * (1 + relax * (.16*Math.sin(a*3+u*8) + .06*Math.cos(a*7-u*14)));
-      const x = look.x + Math.cos(a)*r;
-      const y = look.y + Math.sin(a)*r;
-      if (k === 0) target.moveTo(x,y);
-      else target.lineTo(x,y);
-    }
-    target.closePath();
-  }
-
-  function cpuPass(target,look,earth,u,time) {
-    const occult = fadeBetween(.205,.52,u);
-    cpuSky(target,look,1,time,1+u,1-occult);
-    if (occult < .945) {
-      target.save();
-      target.translate(look.x,look.y);
-      const tilt = fadeBetween(.02,.39,u);
-      target.rotate(-.24*tilt);
-      target.transform(1,.12*tilt,-.22*tilt,1-.15*tilt,0,0);
-      drawCpuHole(target,{
-        x:0,y:0,r:look.r,width,height,time,opacity:1-occult,view:tilt,
-        stars:cpuStars.map(star=>({...star,x:star.x-look.x,y:star.y-look.y}))
-      });
-      target.restore();
-    }
-    target.save();
-    target.fillStyle='#050611';
-    target.globalAlpha=occult;
-    target.fillRect(0,0,width,height);
-    target.restore();
-    const light = fadeBetween(.17,.46,u) * (1-fadeBetween(.80,.987,u));
-    if (light > .001) cpuCaustics(target,look.x,look.y,u,time,light);
-
-    const exit = fadeBetween(.641,.956,u);
-    if (exit <= .002) return;
-    const radius = Math.hypot(width,height)*1.09*exit;
-    const relax = 1 - fadeBetween(.70,.97,u);
-    target.save();
-    tracePortalExit(target,look,radius,relax,u);
-    target.clip();
-    if (relax > .001) {
-      target.translate(look.x,look.y);
-      target.rotate(-relax*.33);
-      target.transform(1+relax*.33,-relax*.10,relax*.19,1+relax*.14,0,0);
-      target.translate(-look.x,-look.y);
-    }
-    cpuOrbit(target,earth,0,time,2);
-    target.restore();
-
-    const rim = relax * (1 - fadeBetween(.76,.94,u));
-    if (rim <= .003) return;
-    target.save();
-    target.globalCompositeOperation = 'screen';
-    const bands = [['#6754b9',-6,4.8],['#a6e6ff',0,2.0],['#e4ab9c',5,2.7]];
-    for (const [color, offset, thickness] of bands) {
-      tracePortalExit(target,look,Math.max(.01,radius + offset),relax,u);
-      target.strokeStyle = color;
-      target.globalAlpha = rim * .65;
-      target.lineWidth = thickness;
-      target.stroke();
-    }
-    target.restore();
+    const arrival=fadeBetween(.59,1,u);
+    const coast=1-arrival;
+    const zoom=1/(1+.54*coast);
+    ctx.fillStyle='#010205';
+    ctx.fillRect(0,0,width,height);
+    cpuSky(ctx,earth,2,time,2);
+    drawCpuPlanets(ctx,{x:earth.x-.064*width*coast*zoom,y:earth.y-.037*height*coast*zoom,
+      r:earth.r*zoom,width,height,time,stage:0,mobile:compact.matches});
+    ctx.fillStyle='rgba(1,2,5,'+coast+')';
+    ctx.fillRect(0,0,width,height);
   }
 
   function drawSoftware(progress,time,look,earth,mode,transit,stage,blend) {
@@ -1115,6 +676,18 @@ function drawCpuPlanets(ctx, scene) {
     return shader;
   }
 
+  const mapNames = ['Galaxy','Solar','Globe','Clouds'];
+  function uploadMap(device,name,image) {
+    const unit=mapNames.indexOf(name);
+    gl.activeTexture(gl.TEXTURE0+unit);
+    gl.bindTexture(gl.TEXTURE_2D,device.textures[unit]);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.uniform4f(device.uniforms.Maps,...mapNames.map(key=>maps[key]?1:0));
+  }
+
   function buildRenderer() {
     if (!gl) return null;
     const vertexSource = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}';
@@ -1133,13 +706,24 @@ function drawCpuPlanets(ctx, scene) {
       gl.bindVertexArray(gl.createVertexArray());
       const uniforms = {};
       for (const name of ['Viewport', 'Center', 'EarthCenter', 'Radius', 'EarthRadius',
-        'Time', 'Stage', 'Travel', 'Mix', 'View', 'Quality', 'Mode']) {
+        'Time', 'Stage', 'Travel', 'Mix', 'View', 'Quality', 'Mode', 'Maps']) {
         uniforms[name] = gl.getUniformLocation(program, 'u' + name);
       }
       const info = gl.getExtension('WEBGL_debug_renderer_info');
       const software = info && /SwiftShader|llvmpipe|Software|lavapipe/i.test(
         gl.getParameter(info.UNMASKED_RENDERER_WEBGL) || '');
-      return { uniforms, software };
+      const device = { uniforms, software, textures: [] };
+      for (const [unit,name] of mapNames.entries()) {
+        device.textures[unit]=gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0+unit);
+        gl.bindTexture(gl.TEXTURE_2D,device.textures[unit]);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array(3));
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        gl.uniform1i(gl.getUniformLocation(program,'u'+name),unit);
+        if (maps[name]) uploadMap(device,name,maps[name]);
+      }
+      return device;
     } catch (error) {
       console.error('Cosmos shader could not start.', error);
       return null;
@@ -1147,10 +731,10 @@ function drawCpuPlanets(ctx, scene) {
   }
 
   const skyCameras = [
-    { x: .749, y: .428, radius: .212 },
+    { x: .749, y: .452, radius: .258 },
     { x: .721, y: .429, radius: .126 },
-    { x: .731, y: .422, radius: .179 },
-    { x: .744, y: .452, radius: .205 }
+    { x: .731, y: .44, radius: .216 },
+    { x: .861, y: .59, radius: .323 }
   ];
   const fadeBetween = (from, to, value) => ease(clamp((value - from) / (to - from)));
   let gpuScale = 1;
@@ -1196,9 +780,9 @@ function drawCpuPlanets(ctx, scene) {
     if (!stationVisible) return;
     const {x,y,r} = planet;
     const narrow = compact.matches;
-    const span = r * ((narrow ? .97 : 1.18) + stage * (narrow ? .38 : .56));
-    const rigX = Math.min(width - span * .57, Math.max(span * .57, x + r * (.33 - .36 * stage)));
-    const rigY = Math.min(height - span * .13, y + r * (.91 - .29 * stage) + 2.5 * Math.sin(time * .46));
+    const span = r * ((narrow ? 1.1 : 1.22) + stage * (narrow ? .65 : .9));
+    const rigX = Math.min(width-span*.48, Math.max(span*.48,x+r*(.42-.99*stage)));
+    const rigY = Math.min(height-span*.21,y+r*(.94-1.18*stage)+1.7*Math.sin(time*.2));
     stationInk.save();
     stationInk.globalAlpha = opacity;
     drawEarthStationRig(stationInk, rigX, rigY, span / 7.5, time, stage);
@@ -1215,11 +799,11 @@ function drawCpuPlanets(ctx, scene) {
     const holeBlend = ease(clamp(progress));
     const earth = camera(skyCameras[2], skyCameras[3], ease(stage));
     const cameraView = camera(skyCameras[0], skyCameras[1],holeBlend);
-    const plunge = fadeBetween(.012,.35,transit);
+    const plunge = fadeBetween(0,.59,transit);
     if (crossing) {
       cameraView.x = mix(cameraView.x, width * (compact.matches ? .51 : .58), plunge);
       cameraView.y = mix(cameraView.y, height * .47, plunge);
-      cameraView.r *= 1 + plunge * 3.15;
+      cameraView.r *= Math.exp(3.15 * plunge);
     }
     if (renderer.fallback) {
       drawSoftware(progress,time,cameraView,earth,mode,transit,stage,holeBlend);
@@ -1247,132 +831,116 @@ function drawCpuPlanets(ctx, scene) {
 
 
 
-  function drawEarthStationRig(ctx, cx, cy, scale, time, approach) {
-    const yaw = .30 + approach * .19 + .07 * Math.sin(time * .23);
-    const pitch = .23 + .12 * Math.sin(time * .21 + .8);
-    const roll = -.26 + .22 * approach + .04 * Math.sin(time * .27);
-    const sy = Math.sin(yaw), cyaw = Math.cos(yaw);
-    const sp = Math.sin(pitch), cp = Math.cos(pitch);
-    const sr = Math.sin(roll), cr = Math.cos(roll);
-    const project = (x, y, z) => {
-      const ax = x * cyaw + z * sy;
-      const az = -x * sy + z * cyaw;
-      const ay = y * cp - az * sp;
-      const depth = y * sp + az * cp;
-      const perspective = 9 / (9 + depth);
-      return [cx + (ax * cr - ay * sr) * scale * perspective, cy + (ax * sr + ay * cr) * scale * perspective];
-    };
-    const path = (points, close = false) => {
-      const first = project(...points[0]);
-      ctx.beginPath();
-      ctx.moveTo(first[0], first[1]);
-      for (const point of points.slice(1)) {
-        const p = project(...point);
-        ctx.lineTo(p[0], p[1]);
-      }
-      if (close) ctx.closePath();
-    };
-    const beam = (a, b, color, weight = 1) => {
-      path([a, b]);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(.45, scale * weight);
-      ctx.stroke();
-    };
-    const fill = (points, color) => {
-      path(points, true);
-      ctx.fillStyle = color;
-      ctx.fill();
-    };
-    ctx.save();
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    // Silver truss with gold structural edges. Extra members are fully projected too.
-    beam([-3.86, 0, 0], [3.86, 0, 0], '#0b1021', .24);
-    beam([-3.84, -.064, 0], [3.84, -.064, 0], '#d2d7d9', .075);
-    beam([-3.84, .089, 0], [3.84, .089, 0], '#7d92ac', .059);
-    for (let i = -9; i < 9; i += 1) {
-      const x = i * .42;
-      beam([x, .09, 0], [x + .42, -.075, 0], '#a0adba', .025);
+  // Build the station once in its own coordinate system. Depth-sort its
+  // convex faces each frame so the nearer arrays can occult the hull.
+  const stationModel = (() => {
+    const faces=[];
+    const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    const unit=v=>v.map(n=>n/Math.hypot(...v));
+    function face(vertices,material) {
+      const edge=i=>vertices[i].map((v,k)=>v-vertices[0][k]);
+      const n=unit(cross(edge(1),edge(2)));
+      faces.push({vertices,n,material});
     }
-    const wingX = [-3.23, -2.10, 2.10, 3.23];
-    for (const x of wingX) {
-      for (const sign of [-1, 1]) {
-        const y0 = sign * .25, y1 = sign * 1.62;
-        const z0 = .06, z1 = .24 + sign * .13;
-        const left = x - .46, right = x + .46;
-        const west = project(left, y0, z0);
-        const east = project(right, y1, z1);
-        const panel = ctx.createLinearGradient(west[0], west[1], east[0], east[1]);
-        panel.addColorStop(0, '#223759');
-        panel.addColorStop(.5, '#365480');
-        panel.addColorStop(.72, '#345587');
-        panel.addColorStop(1, '#122744');
-        beam([x, 0, 0], [x, y0, z0], '#d9b56f', .07);
-        fill([[left, y0, z0], [right, y0, z0], [right, y1, z1], [left, y1, z1]], panel);
-        ctx.strokeStyle = '#c3a278b9';
-        ctx.lineWidth = Math.max(.45, scale * .033);
-        ctx.stroke();
-        for (let row = 1; row < 8; row += 1) {
-          const q = row / 8;
-          const yy = y0 + (y1 - y0) * q;
-          const zz = z0 + (z1 - z0) * q;
-          beam([left, yy, zz], [right, yy, zz], '#07192eaa', .016);
+    function tube(a,b,r,material,sides=8) {
+      const dir=unit(b.map((v,k)=>v-a[k]));
+      const u=unit(cross(dir,Math.abs(dir[1])<.8?[0,1,0]:[1,0,0]));
+      const v=cross(dir,u);
+      const ring=center=>Array.from({length:sides},(_,i)=>{
+        const t=2*Math.PI*i/sides;
+        return center.map((q,k)=>q+r*(u[k]*Math.cos(t)+v[k]*Math.sin(t)));
+      });
+      const A=ring(a), B=ring(b);
+      for(let i=0;i<sides;i++) {
+        const j=(i+1)%sides;
+        face([A[i],A[j],B[j],B[i]],material);
+      }
+      face(A.reverse(),material);
+      face(B,material);
+    }
+    const alloy=[159,175,186], porcelain=[226,222,206], brass=[182,129,62], collar=[102,113,124];
+    // The main lattice is a triangular truss with alternating diagonal struts.
+    for (const [y,z] of [[-.10,.02],[.10,-.09],[.10,.13]]) {
+      tube([-3.67,y,z],[3.67,y,z],.034,alloy,5);
+    }
+    for(let i=0;i<21;i++) {
+      const x=-3.65+i*.347;
+      tube([x,-.10,.02],[x+.17,.10,-.09],.025,porcelain,4);
+      tube([x+.17,.10,-.09],[x+.347,-.10,.02],.023,alloy,4);
+    }
+    // Paired photovoltaic blankets have copper spars, articulated roots and
+    // discrete cell strings, separated by narrow unlit expansion gaps.
+    for (const x of [-3.17,-2.02,2.02,3.17]) {
+      for(const sign of [-1,1]) {
+        const tip=(side,v)=>[x+side,sign*(.26+1.62*v),.05+.51*v+side*.24];
+        tube([x,0,0],tip(0,.06),.076,collar);
+        for (const side of [-.44,.44]) tube(tip(side,0),tip(side,1),.014,brass,4);
+        for(let row=0;row<10;row++) for(let col=0;col<3;col++) {
+          const l=-.43+col*.288, h=l+.274, lo=row/10+.008, hi=(row+1)/10-.008;
+          const cell=(side,v)=>{const p=tip(side,v);p[2]-=.016;return p;};
+          face([cell(l,lo),cell(h,lo),cell(h,hi),cell(l,hi)],
+               [37+row%3*3,53+col*3,82+row%4*5]);
         }
-        for (let column = 1; column <= 5; column += 1) {
-          const xx = left + (right - left) * (column / 6);
-          beam([xx, y0, z0], [xx, y1, z1], column === 3 ? '#809ab287' : '#6496d836', .016);
-        }
+        tube(tip(0,0),tip(0,1),.019,brass,5);
       }
     }
-
-    // Longitudinal pressure modules, segmented insulation and perpendicular docking nodes.
-    const module = (x1, x2, y, z, radius) => {
-      const top = project(0, y - radius, z);
-      const bottom = project(0, y + radius, z);
-      const hull = ctx.createLinearGradient(top[0], top[1], bottom[0], bottom[1]);
-      hull.addColorStop(0, '#e7edf0');
-      hull.addColorStop(.33, '#a7b9ca');
-      hull.addColorStop(.62, '#536a86');
-      hull.addColorStop(1, '#22334b');
-      fill([[x1, y - radius, z], [x2, y - radius, z], [x2, y + radius, z], [x1, y + radius, z]], hull);
-      for (let i = 1; i < 5; i += 1) {
-        const xx = x1 + (x2 - x1) * i / 5;
-        beam([xx, y - radius, z], [xx, y + radius, z], '#c8d3dd61', .026);
+    // Pressure modules run both along and across the truss.
+    function module(a,b,r) {
+      tube(a,b,r,porcelain,14);
+      for(const t of [.06,.25,.76,.94]) {
+        const point=f=>a.map((n,k)=>n+(b[k]-n)*f);
+        tube(point(t-.014),point(t+.014),r*1.035,t===.06||t===.94?collar:alloy,14);
       }
-      const cap = project(x2, y, z);
-      ctx.save();
-      ctx.translate(cap[0], cap[1]);
-      ctx.rotate(roll);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, Math.max(.9, scale * radius * .34), Math.max(.5, scale * radius), 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#4d647e';
-      ctx.fill();
-      ctx.strokeStyle = '#c8d5dc';
-      ctx.lineWidth = Math.max(.45, scale * .044);
-      ctx.stroke();
-      ctx.restore();
+    }
+    module([-1.46,0,-.20],[1.44,0,-.20],.188);
+    module([0,-.04,-1.53],[0,-.04,.91],.245);
+    module([-.72,-.04,-1.03],[.72,-.04,-1.03],.18);
+    tube([0,-.04,-1.53],[0,-.04,-1.66],.18,brass,12);
+    tube([0,-.04,-1.66],[0,-.04,-1.72],.097,[57,83,104],10);
+    for (const x of [-1.27,1.27]) {
+      tube([x,0,.1],[x,-.35,.46],.042,alloy);
+      for(let i=0;i<5;i++) {
+        const z=.45+i*.24;
+        face([[x-.23,-.35,z],[x+.23,-.35,z],[x+.23,-.32,z+.215],[x-.23,-.32,z+.215]],porcelain);
+      }
+    }
+    tube([.40,0,-.61],[.83,-.75,-.88],.043,porcelain);
+    tube([.83,-.75,-.88],[1.30,-.53,-1.22],.036,alloy);
+    return faces;
+  })();
+
+  function drawEarthStationRig(ctx,cx,cy,scale,time,approach) {
+    const yaw=.32+.28*approach+.042*Math.sin(time*.072);
+    const pitch=.64+.11*Math.sin(time*.08+.4);
+    const roll=-.28+.14*approach;
+    const cyaw=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+    const cr=Math.cos(roll),sr=Math.sin(roll);
+    const rotate=([x,y,z])=>{
+      const a=x*cyaw+z*sy, b=-x*sy+z*cyaw, c=y*cp-b*sp;
+      return [a*cr-c*sr,a*sr+c*cr,y*sp+b*cp];
     };
-    module(-1.44, -.52, .045, .06, .18);
-    module(.30, 1.45, -.025, -.02, .20);
-    module(-.65, .68, .067, -.11, .262);
-    module(-.48, .46, .50, -.15, .18);
-    beam([-.29, .20, -.15], [-.29, .42, -.15], '#91a7bf', .16);
-    beam([.57, -.17, -.13], [.93, -.59, -.25], '#c2d2df', .09);
-    beam([.93, -.59, -.25], [1.18, -.53, -.32], '#eef5df', .06);
-    beam([-.54, -.15, 0], [-1.15, -.67, -.22], '#99afc5', .056);
-    beam([-.26, .22, -.16], [-.6, .83, -.35], '#8a9db4', .07);
-    const window = project(-.07, .508, -.29);
-    ctx.fillStyle = '#83deff';
-    ctx.beginPath();
-    ctx.arc(window[0], window[1], Math.max(.7, scale * .085), 0, Math.PI * 2);
-    ctx.fill();
-    const chassis = project(.7, -.12, -.25);
-    ctx.fillStyle = '#f3dfad';
-    ctx.fillRect(chassis[0] - .9, chassis[1] - .9, 1.8, 1.8);
-    ctx.restore();
+    const surfaces=stationModel.map(({vertices,n,material})=>{
+      const view=vertices.map(rotate);
+      const normal=rotate(n);
+      const facing=normal[2]>0?-1:1;
+      const diffuse=Math.max(0,facing*(-.74*normal[0]-.56*normal[1]-.38*normal[2]));
+      const spec=Math.max(0,facing*(-.42*normal[0]-.35*normal[1]-.835*normal[2]))**12;
+      const rgb=material.map((v,k)=>Math.round(Math.min(255,v*(.44+.71*diffuse)+spec*(28+4*k))));
+      return {view,depth:view.reduce((z,p)=>z+p[2],0)/view.length,color:'rgb('+rgb.join(',')+')'};
+    }).sort((a,b)=>b.depth-a.depth);
+    ctx.lineJoin='round';
+    for(const {view,color} of surfaces) {
+      ctx.beginPath();
+      for(const [i,[x,y,z]] of view.entries()) {
+        const k=scale*12/(12+z);
+        if(i===0) ctx.moveTo(cx+x*k,cy+y*k);
+        else ctx.lineTo(cx+x*k,cy+y*k);
+      }
+      ctx.closePath();
+      ctx.fillStyle=color;
+      ctx.fill();
+    }
   }
-
 
   function configure() {
     if (frame) cancelAnimationFrame(frame);
@@ -1425,4 +993,5 @@ function drawCpuPlanets(ctx, scene) {
   if (document.fonts) document.fonts.ready.then(resize);
   renderer = chooseRenderer();
   configure();
+  loadMaps();
 })();

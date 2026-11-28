@@ -15,6 +15,16 @@
 
 笔记封面位于 `assets/img/covers/`，是一组以旧纸张、墨线和低饱和色彩呈现的生成插画。站点使用 WebP 文件减少加载量；文章 front matter 中的 `image` 填写完整站内路径（例如 `/assets/img/covers/tensor-networks.webp`），`image_alt` 提供图片说明，`image_width` 和 `image_height` 记录尺寸，避免图片加载时页面跳动。
 
+## 本机主页工作台
+
+Windows 下双击 [_studio/打开主页工作台.cmd](_studio/打开主页工作台.cmd)，或在仓库根目录运行 `node _studio/server.mjs`。需要 Node.js 20+、Git，以及下方的 Ruby / Jekyll 依赖。启动窗口可用 Ctrl+C 停止。
+
+- 编辑入口 <http://127.0.0.1:4173/>，独立网站预览 <http://127.0.0.1:4174/>。两者都只监听回环地址。工具目录不进入生成站点。
+- 可逐章修改首页文字，也可编辑页面、相册和文章，或新建笔记和小说。**保存并预览**将文件写到本机，并用 Jekyll 重新生成实际网站。在其他编辑器修改文件后点**重新构建**。
+- **发布到 GitHub**列出本地领先的提交、已跟踪文件的改动和新文稿。新增的非文稿文件须先用 Git 跟踪，才会进入清单。确认后工作台检查远端、重新构建、提交并推送到 `origin/gh-pages`，线上部署状态见 [GitHub Actions](https://github.com/NingXia233/NingXia233.github.io/actions)。
+- 推送使用本机 Git Credential Manager。首次使用可能弹出 GitHub 登录。网络或认证失败后，已有提交保留，再次发布即可重试。远端有本地尚未整合的提交时会停止，不强推。
+- 首页章节文字在 `_data/home.json`，太空渲染在 `_includes/cosmos.glsl` 和 `assets/js/cosmic-home.js`。黑洞外部保留 Schwarzschild 光线积分；遮蔽后剪接至地球是叙事镜头。
+
 ## 本地开发
 
 需要 Ruby、Bundler 和编译 Ruby 原生扩展的工具链。在仓库根目录运行：
