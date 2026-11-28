@@ -1,10 +1,14 @@
+import {createNotebookEditor} from '/notebook-editor.js';
+import {createMindMaps} from '/maps.js';
 const $=id=>document.getElementById(id);
-const fields=['title','topic','description','body'];
+const fields=['title','topic','description'];
 const preview=new URL(location.origin);
 preview.port=Number(location.port)+1;
 $('site-preview').href=preview.origin;
 let catalog={drafts:[],posts:[]}, note, dirty=false, revision=0, busy=false;
-let saveTimer, renderTimer, renderSeq=0, queue=Promise.resolve(), proofHtml='', proofReady=false;
+let saveTimer, queue=Promise.resolve();
+const editor=createNotebookEditor($('body'),edit);
+const maps=createMindMaps({api,report,action,catalog:()=>catalog,openReference});
 
 async function api(route,data) {
   const response=await fetch('/api/'+route,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -20,34 +24,15 @@ function alertUser(message='') {
 function report(error){alertUser(error.message);}
 function setBusy(value) {
   busy=value;
-  for(const id of [...fields,'new','save','publish','login','inline','display','filter'])$(id).disabled=value;
+  for(const id of [...fields,'new','save','publish','login','inline','display','filter','write-tab','map-tab','to-map'])$(id).disabled=value;
   $('library').inert=value;
+  $('mapping').inert=value;
+  editor.setLocked(value);
 }
 async function action(task) {
   if(busy)return;
   setBusy(true);alertUser();
   try{await task();}catch(e){report(e);}finally{setBusy(false);}
-}
-function sendProof(){
-  if(proofReady)$('proof').contentWindow.postMessage({type:'proof',html:proofHtml},preview.origin);
-}
-window.addEventListener('message',e=>{
-  if(e.origin!==preview.origin||e.source!==$('proof').contentWindow)return;
-  if(e.data?.type==='proof-ready'){proofReady=true;sendProof();}
-  if(e.data?.type==='proof-error')alertUser('公式排版失败：'+e.data.message);
-});
-$('proof').src=preview.origin+'/__proof/';
-function render() {
-  const seq=++renderSeq;
-  clearTimeout(renderTimer);
-  const body=$('body').value;
-  if(!body.trim()){proofHtml='';sendProof();return;}
-  renderTimer=setTimeout(async()=>{
-    try{
-      const {html}=await api('render',{body});
-      if(seq===renderSeq){proofHtml=html;sendProof();}
-    }catch(e){if(seq===renderSeq)report(e);}
-  },140);
 }
 function remember(id){try{localStorage.setItem('notebook.last',id);}catch{}}
 function fresh(){
@@ -57,7 +42,7 @@ function display(doc) {
   note=doc;dirty=false;revision=0;
   fields.forEach(key=>$(key).value=doc[key]||'');
   $('status').textContent=doc.version?'已保存在本机':'新草稿';
-  remember(doc.id);render();library();
+  editor.value=doc.body||'';remember(doc.id);library();
 }
 function library() {
   const topics=[...new Set(['凝聚态物理','数值方法','机器学习','研究随笔',...catalog.drafts.map(d=>d.topic),...catalog.posts.map(p=>p.topic),note?.topic].filter(Boolean))];
@@ -91,7 +76,7 @@ function flush(){
   const run=queue.catch(()=>{}).then(async()=>{
     if(!dirty||!note)return;
     const seq=revision, values=Object.fromEntries(fields.map(k=>[k,$(k).value]));
-    const saved=await api('draft',{id:note.id,version:note.version,...values});
+    const saved=await api('draft',{id:note.id,version:note.version,...values,body:editor.value});
     note=saved;remember(note.id);upsert(note);library();
     if(seq===revision){dirty=false;$('status').textContent='已保存在本机';}
   });
@@ -100,7 +85,6 @@ function flush(){
 }
 function edit(key){
   dirty=true;revision++;$('status').textContent='正在保存…';alertUser();
-  if(key==='body')render();
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>flush().catch(report),650);
 }
 fields.forEach(key=>$(key).addEventListener('input',()=>edit(key)));
@@ -108,7 +92,7 @@ $('filter').onchange=library;
 $('new').onclick=()=>action(async()=>{await flush();const n=fresh();if($('filter').value)n.topic=$('filter').value;display(n);});
 $('save').onclick=()=>action(async()=>{await flush();$('status').textContent=note.version?'已保存在本机':'空白草稿';});
 $('publish').onclick=()=>action(async()=>{
-  if(!fields.filter(k=>k!=='description').every(k=>$(k).value.trim()))throw Error('请填写标题、分类和正文后再同步。');
+  if(!editor.value.trim()||!fields.filter(k=>k!=='description').every(k=>$(k).value.trim()))throw Error('请填写标题、分类和正文后再同步。');
   await flush();$('status').textContent='正在同步…';
   try{
     const result=await api('sync-note',{id:note.id,version:note.version});
@@ -118,20 +102,41 @@ $('publish').onclick=()=>action(async()=>{
   }catch(e){$('status').textContent='草稿已保存在本机';throw e;}
 });
 $('login').onclick=()=>action(async()=>{await api('login',{});$('status').textContent='Git 已登录，可以重试同步';});
-function insert(displayMath) {
-  const el=$('body'),start=el.selectionStart,end=el.selectionEnd;
-  const tex=el.value.slice(start,end)||'E=mc^2';
-  const before=displayMath?'\n\n$$\n':'$',after=displayMath?'\n$$\n\n':'$';
-  el.setRangeText(before+tex+after,start,end,'end');
-  el.focus();el.setSelectionRange(start+before.length,start+before.length+tex.length);
-  edit('body');
+function pane(mapping) {
+  $('writing').hidden=mapping;$('mapping').hidden=!mapping;
+  $('write-tab').setAttribute('aria-pressed',String(!mapping));
+  $('map-tab').setAttribute('aria-pressed',String(mapping));
 }
-$('inline').onclick=()=>insert(false);
-$('display').onclick=()=>insert(true);
+async function showMaps() {
+  await flush();await maps.open();pane(true);
+}
+async function openReference(ref,anchor) {
+  await maps.flush();await flush();
+  const doc=ref.startsWith('draft:')?await api('draft?id='+encodeURIComponent(ref.slice(6))):
+    await api('open-note',{file:ref.slice(5)});
+  upsert(doc);display(doc);pane(false);
+  editor.setLocked(false);
+  if(anchor&&!editor.locate(anchor))alertUser('已打开笔记。原文片段可能已改写，未找到匹配的位置。');
+}
+$('map-tab').onclick=()=>action(showMaps);
+$('write-tab').onclick=()=>action(async()=>{await maps.flush();pane(false);});
+$('to-map').onclick=()=>{
+  const anchor=editor.selectedText().trim();
+  action(async()=>{
+    if(!anchor||anchor.length>500)throw Error('请先在正文选中 1 至 500 个字符作为知识点。');
+    await showMaps();maps.addFromNote(anchor,'draft:'+note.id);
+  });
+};
+$('inline').onclick=()=>editor.insertFormula(false);
+$('display').onclick=()=>editor.insertFormula(true);
+window.notebookFlush=async()=>{
+  if(busy)throw Error('操作正在进行，请稍后关闭。');
+  await flush();await maps.flush();
+};
 window.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('save').click();}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$($('mapping').hidden?'save':'save-map').click();}
 });
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||maps.dirty){e.preventDefault();e.returnValue='';}});
 await action(async()=>{
   catalog=await api('library');
   let last;try{last=localStorage.getItem('notebook.last');}catch{}

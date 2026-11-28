@@ -162,9 +162,13 @@ async function editor(req,res) {
       if(url.pathname==='/api/review') return send(res,200,await review());
       if(url.pathname==='/api/library') return send(res,200,await notes.library());
       if(url.pathname==='/api/draft') return send(res,200,await notes.get(url.searchParams.get('id')));
-      const asset={'/':'writer.html','/site':'index.html','/writer.css':'writer.css','/writer.js':'writer.js','/studio.js':'studio.js','/studio.css':'studio.css'}[url.pathname];
+      if(url.pathname==='/api/app') return send(res,200,{app:'ning-research-notebook',root:path.resolve(root)});
+      if(url.pathname==='/api/maps') return send(res,200,await notes.listMaps());
+      if(url.pathname==='/api/map') return send(res,200,await notes.getMap(url.searchParams.get('id')));
+      if(url.pathname==='/mathjax.js') return send(res,200,await fs.readFile(path.join(root,'assets/vendor/mathjax/tex-svg-full.js')),types['.js']);
+      const asset={'/maps.js':'maps.js','/maps.css':'maps.css','/math-config.js':'math-config.js','/notebook-editor.js':'vendor/notebook-editor.js','/':'writer.html','/site':'index.html','/writer.css':'writer.css','/writer.js':'writer.js','/studio.js':'studio.js','/studio.css':'studio.css'}[url.pathname];
       if(typeof asset!=='string') return send(res,404,{error:'未找到'});
-      res.setHeader('Content-Security-Policy',"default-src 'self'; frame-src "+previewOrigin+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+      res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-src "+previewOrigin+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
       return send(res,200,await fs.readFile(path.join(studio,asset)),types[path.extname(asset)]);
     }
     if(req.method!=='POST' || req.headers.origin!==editorOrigin || !req.headers['content-type']?.startsWith('application/json')) return send(res,403,{error:'仅接受本机工作台请求'});
@@ -177,6 +181,7 @@ async function editor(req,res) {
     busy=true;
     try {
       const data=await body(req);
+      if(url.pathname==='/api/map') return send(res,200,await notes.saveMap(data));
       if(url.pathname==='/api/draft') return send(res,200,await notes.write(data));
       if(url.pathname==='/api/open-note') return send(res,200,await notes.open(data));
       if(url.pathname==='/api/sync-note') return send(res,200,await notes.sync(data));

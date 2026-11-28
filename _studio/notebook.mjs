@@ -34,26 +34,26 @@ export function notebook({root,save,review,publish,preflight}) {
       worker.child.stdin.write(JSON.stringify({op,...params})+'\n');
     });
   }
-  const fileFor=id=>{
+  const fileFor=(id,collection=dir)=>{
     if(typeof id!=='string'||!/^[a-f\d-]{36}$/i.test(id)) throw Error('无效的草稿编号');
-    return path.join(dir,id+'.json');
+    return path.join(collection,id+'.json');
   };
-  async function get(id) {
-    const bytes=await fs.readFile(fileFor(id));
+  async function get(id,collection=dir) {
+    const bytes=await fs.readFile(fileFor(id,collection));
     return {...JSON.parse(bytes),version:hash(bytes)};
   }
-  async function persist(note) {
+  async function persist(note,collection=dir) {
     const {version:unused,...fields}=note;
     const data=JSON.stringify({...fields,updated:new Date().toISOString()});
-    await fs.mkdir(dir,{recursive:true});
-    const target=fileFor(note.id), tmp=target+'.'+randomUUID()+'.tmp';
+    await fs.mkdir(collection,{recursive:true});
+    const target=fileFor(note.id,collection), tmp=target+'.'+randomUUID()+'.tmp';
     try {await fs.writeFile(tmp,data,{flag:'wx'});await fs.rename(tmp,target);}
     finally {await fs.rm(tmp,{force:true});}
     return {...JSON.parse(data),version:hash(data)};
   }
-  async function drafts() {
-    const files=await fs.readdir(dir).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
-    const notes=await Promise.all(files.filter(f=>f.endsWith('.json')).map(f=>get(f.slice(0,-5))));
+  async function drafts(collection=dir) {
+    const files=await fs.readdir(collection).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
+    const notes=await Promise.all(files.filter(f=>f.endsWith('.json')).map(f=>get(f.slice(0,-5),collection)));
     return notes.sort((a,b)=>b.updated.localeCompare(a.updated));
   }
   async function library() {
@@ -98,5 +98,28 @@ export function notebook({root,save,review,publish,preflight}) {
       return {note,blocked:e.message};
     }
   }
-  return {library,get,open,write,sync,render:body=>markdown('render',{body})};
+  const maps=path.join(dir,'maps');
+  const getMap=id=>get(id,maps);
+  const listMaps=async()=>(await drafts(maps)).map(({id,title})=>({id,title}));
+  async function saveMap({id,version,title,nodes,edges}) {
+    const uuid=/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+    const string=(v,n)=>typeof v==='string' && v.length<=n;
+    if(!uuid.test(id)||!string(title,160)||!Array.isArray(nodes)||nodes.length>300||!Array.isArray(edges)||edges.length>1000)throw Error('导图格式或大小不符合要求');
+    const ids=new Set(), pairs=new Set();
+    for(const n of nodes) {
+      if(!uuid.test(n.id)||ids.has(n.id)||!string(n.label,160)||!string(n.anchor,500)||
+          !Number.isFinite(n.x)||n.x<0||n.x>2200||!Number.isFinite(n.y)||n.y<0||n.y>1500||
+          !(n.ref===''||(typeof n.ref==='string'&&(n.ref.startsWith('draft:')&&uuid.test(n.ref.slice(6))||/^post:_posts\/[^/\\\x00]+\.md$/.test(n.ref)))))throw Error('无效的知识点');
+      ids.add(n.id);
+    }
+    for(const e of edges) {
+      const key=e.from+'/'+e.to;
+      if(!ids.has(e.from)||!ids.has(e.to)||e.from===e.to||pairs.has(key)||!string(e.label,100))throw Error('无效或重复的连线');
+      pairs.add(key);
+    }
+    const old=await getMap(id).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    if((old?.version??null)!==version)throw Error('导图已在其他窗口更新。当前修改尚未保存，请保留后再重新打开。');
+    return persist({id,title,nodes,edges},maps);
+  }
+  return {library,get,open,write,sync,getMap,listMaps,saveMap,render:body=>markdown('render',{body})};
 }

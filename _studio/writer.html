@@ -1,18 +1,27 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>研究笔记本 · 夏宁</title><link rel="stylesheet" href="/writer.css"></head><body>
-<header class="mast"><div class="brand"><span aria-hidden="true">ψ</span><h1>研究笔记本</h1></div><nav><a id="site-preview" target="_blank" rel="noopener">本地主页 ↗</a><a href="/site">站点管理</a></nav></header>
-<main class="workspace"><aside aria-label="笔记库"><div class="side-head"><h2>笔记库</h2><button id="new" title="新建笔记">＋ 新建</button></div>
-<label for="filter">按分类浏览</label><select id="filter"><option value="">全部分类</option></select>
-<div id="library"></div></aside>
-<section class="paper"><div class="bar"><span id="status" role="status">本地草稿</span><div><button id="save">保存草稿</button><button class="primary" id="publish">同步到网页 ↗</button></div></div>
+<title>研究笔记本 · 夏宁</title><link rel="stylesheet" href="/writer.css"><link rel="stylesheet" href="/maps.css">
+<script defer src="/math-config.js"></script><script defer src="/mathjax.js"></script></head><body>
+<header class="mast"><div class="brand"><span aria-hidden="true">ψ</span><h1>研究笔记本</h1></div>
+<nav aria-label="笔记本"><button id="write-tab" aria-pressed="true">写作</button><button id="map-tab" aria-pressed="false">思维导图</button></nav>
+<nav aria-label="网站"><a id="site-preview" target="_blank" rel="noopener">本地主页 ↗</a><a href="/site">站点管理</a></nav></header>
 <div id="alert" hidden role="alert"><span></span><button id="login" hidden>登录 GitHub</button></div>
+<main class="workspace" id="writing"><aside aria-label="笔记库"><div class="side-head"><h2>笔记库</h2><button id="new">＋ 新建</button></div>
+<label for="filter">按分类浏览</label><select id="filter"><option value="">全部分类</option></select><div id="library"></div></aside>
+<section class="paper"><div class="bar"><span id="status" role="status">本地草稿</span><div><button id="save">保存草稿</button><button class="primary" id="publish">同步到网页 ↗</button></div></div>
 <label class="sr" for="title">笔记标题</label><input id="title" class="title" maxlength="240" placeholder="笔记标题" autocomplete="off">
 <div class="metadata"><label>分类<input id="topic" list="topics" placeholder="选择或新建分类" maxlength="80" autocomplete="off"></label>
 <datalist id="topics"></datalist><label>摘要<input id="description" placeholder="可选，用于网页文章列表" maxlength="800"></label></div>
-<div class="columns"><div class="column compose"><div class="column-head"><label for="body">Markdown 正文</label><div><button id="inline" title="插入行内 LaTeX 公式">行内公式</button><button id="display" title="插入独立 LaTeX 公式">独立公式</button></div></div>
-<textarea id="body" spellcheck="false" placeholder="从一个问题，或一行公式开始…" aria-describedby="syntax"></textarea>
-<p id="syntax">用 <code>$…$</code> 写行内公式，独立公式的 <code>$$</code> 各占一行。</p></div>
-<div class="column proof"><div class="column-head"><h2>实时排版</h2><span>LaTeX</span></div>
-<iframe id="proof" title="Markdown 和 LaTeX 实时预览" sandbox="allow-scripts allow-same-origin"></iframe></div></div>
+<div class="manuscript"><div class="column-head"><h2>正文</h2><div><button id="inline">行内公式</button><button id="display">独立公式</button><button id="to-map">选段加入导图</button></div></div>
+<div id="body"></div><p id="syntax">用 <code>$…$</code> 写行内公式，独立公式的 <code>$$</code> 各占一行。点击公式可改写，按 Esc 返回排版。</p></div>
+</section></main>
+<main class="workspace" id="mapping" hidden><aside><div class="side-head"><h2>我的导图</h2><button id="new-map">＋ 新建</button></div><div id="map-list"></div></aside>
+<section class="paper map-page"><div class="bar"><span id="map-status" role="status">仅保存在本机</span><button id="save-map">保存导图</button></div>
+<label class="sr" for="map-title">导图标题</label><input id="map-title" class="title" maxlength="160" placeholder="导图标题">
+<div class="map-toolbar"><button id="add-node" class="primary">＋ 知识点</button><button id="connect">连接知识点</button><span id="map-hint" aria-live="polite"></span></div>
+<div class="map-grid"><div id="map-scroll" aria-label="可滚动的导图画布" tabindex="0"><div id="board"><svg id="wires" width="2400" height="1620" aria-hidden="true"></svg><div id="nodes"></div></div></div>
+<section class="inspector"><h2>知识点</h2><p id="no-node">选择画布上的知识点可编辑名称和笔记关联。</p>
+<div id="node-details" hidden><label>名称<input id="node-label" maxlength="160"></label><label>关联笔记<select id="node-ref"></select></label>
+<label>定位到原文<input id="node-anchor" maxlength="500" placeholder="可选，填写原文片段"></label><button id="open-ref">打开关联笔记 ↗</button>
+<h3>连线</h3><div id="relationships"></div><button id="remove-node">移除知识点</button></div></section></div>
 </section></main><script src="/writer.js" type="module"></script></body></html>

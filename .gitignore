@@ -7,3 +7,7 @@ Gemfile.lock
 .jekyll-cache
 .studio-gems/
 .studio-drafts/
+
+_studio/editor/node_modules/
+_studio/desktop/.build/
+_studio/desktop/bin/
