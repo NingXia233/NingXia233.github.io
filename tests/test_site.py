@@ -49,7 +49,8 @@ class SiteTests(unittest.TestCase):
                 text = (SITE / (slug + '.html')).read_text()
                 article = text.split('<article', 1)[1].split('</article>', 1)[0]
                 protected = article.count(r'\(') + article.count(r'\[')
-                self.assertEqual(source.count('$$') // 2, protected)
+                inline_spans = source.count('<span class="note-inline-math" markdown="0">')
+                self.assertEqual(source.count('$$') // 2 + inline_spans, protected)
 
     def test_home_has_plain_summaries(self):
         text = (SITE / 'index.html').read_text().split('<body', 1)[1]

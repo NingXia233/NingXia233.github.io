@@ -963,10 +963,14 @@ function drawCpuPlanets(ctx, scene) {
   toggle.addEventListener('click', () => {
     const bar = header.getBoundingClientRect().height;
     const visible = [index, ...scenes.slice().reverse()].find(section => section.getBoundingClientRect().top < bar + 30);
-    viewOverride = !enabled;
-    configure();
-    if (visible) scrollTo(0, visible.getBoundingClientRect().top + scrollY - bar);
-    update(true);
+    const changeMode = () => {
+      viewOverride = !enabled;
+      configure();
+      if (visible) scrollTo({top: visible.getBoundingClientRect().top + scrollY - bar, behavior: 'instant'});
+      update(true);
+    };
+    if (document.startViewTransition && !motion.matches) document.startViewTransition(changeMode);
+    else changeMode();
   });
   window.addEventListener('scroll', () => update(), { passive: true });
   window.addEventListener('chapter-jump', onChapterJump);

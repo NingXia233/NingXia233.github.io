@@ -12,6 +12,22 @@ layout: default
   {% assign posts_to_show = site.posts %}
 {% endif %}
 
+{% if page.category == 'notes' %}
+  {% assign topics = posts_to_show | group_by: 'topic' | sort: 'name' %}
+  <nav class="note-topics" aria-label="按分类阅读">
+    {% for topic in topics %}<a href="#topic-{{ forloop.index }}">{{ topic.name | default: '未分类' | escape }} <small>{{ topic.items.size }}</small></a>{% endfor %}
+  </nav>
+  <div class="archive-list">
+    {% for topic in topics %}
+      <section id="topic-{{ forloop.index }}"><h2>{{ topic.name | default: '未分类' | escape }}</h2>
+        <ul class="posts-container">{% for post in topic.items %}
+          <li><a href="{{ post.url | relative_url }}">{{ post.title | escape }}</a>
+          <p class="post-date"><time datetime="{{ post.date | date: '%Y-%m-%d' }}">{{ post.date | date: '%Y-%m-%d' }}</time> · {% include read-time.html %}</p></li>
+        {% endfor %}</ul>
+      </section>
+    {% endfor %}
+  </div>
+{% else %}
 <div class="archive-list">
   {% for post in posts_to_show %}
     {% assign year = post.date | date: '%Y' %}
@@ -28,3 +44,4 @@ layout: default
     {% if forloop.last %}</ul>{% endif %}
   {% endfor %}
 </div>
+{% endif %}

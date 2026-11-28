@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>研究笔记本 · 夏宁</title><link rel="stylesheet" href="/writer.css"></head><body>
+<header class="mast"><div class="brand"><span aria-hidden="true">ψ</span><h1>研究笔记本</h1></div><nav><a id="site-preview" target="_blank" rel="noopener">本地主页 ↗</a><a href="/site">站点管理</a></nav></header>
+<main class="workspace"><aside aria-label="笔记库"><div class="side-head"><h2>笔记库</h2><button id="new" title="新建笔记">＋ 新建</button></div>
+<label for="filter">按分类浏览</label><select id="filter"><option value="">全部分类</option></select>
+<div id="library"></div></aside>
+<section class="paper"><div class="bar"><span id="status" role="status">本地草稿</span><div><button id="save">保存草稿</button><button class="primary" id="publish">同步到网页 ↗</button></div></div>
+<div id="alert" hidden role="alert"><span></span><button id="login" hidden>登录 GitHub</button></div>
+<label class="sr" for="title">笔记标题</label><input id="title" class="title" maxlength="240" placeholder="笔记标题" autocomplete="off">
+<div class="metadata"><label>分类<input id="topic" list="topics" placeholder="选择或新建分类" maxlength="80" autocomplete="off"></label>
+<datalist id="topics"></datalist><label>摘要<input id="description" placeholder="可选，用于网页文章列表" maxlength="800"></label></div>
+<div class="columns"><div class="column compose"><div class="column-head"><label for="body">Markdown 正文</label><div><button id="inline" title="插入行内 LaTeX 公式">行内公式</button><button id="display" title="插入独立 LaTeX 公式">独立公式</button></div></div>
+<textarea id="body" spellcheck="false" placeholder="从一个问题，或一行公式开始…" aria-describedby="syntax"></textarea>
+<p id="syntax">用 <code>$…$</code> 写行内公式，独立公式的 <code>$$</code> 各占一行。</p></div>
+<div class="column proof"><div class="column-head"><h2>实时排版</h2><span>LaTeX</span></div>
+<iframe id="proof" title="Markdown 和 LaTeX 实时预览" sandbox="allow-scripts allow-same-origin"></iframe></div></div>
+</section></main><script src="/writer.js" type="module"></script></body></html>

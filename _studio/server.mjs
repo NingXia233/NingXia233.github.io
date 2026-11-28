@@ -1,3 +1,4 @@
+import { notebook } from './notebook.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,7 +86,7 @@ async function save({file,source,version}) {
   return {file,version:digest(source)};
 }
 
-async function review() {
+async function review(only) {
   if((await git('branch','--show-current')).trim()!==branch) throw Error('当前分支不是 gh-pages');
   const fingerprint=createHash('sha256');
   const head=(await git('rev-parse','HEAD')).trim();
@@ -93,7 +94,7 @@ async function review() {
   const editable=await listFiles();
   const changed=(await git('diff','--no-renames','--name-only','-z','HEAD','--')).split('\0').filter(Boolean);
   const added=(await git('ls-files','--others','--exclude-standard','-z')).split('\0').filter(Boolean);
-  const files=[...new Set([...changed,...added.filter(f=>editable.includes(f))])].sort();
+  const files=[...new Set([...changed,...added.filter(f=>editable.includes(f))])].filter(f=>!only||f===only).sort();
   for(const f of files) {
     const bytes=await fs.readFile(path.join(root,f)).catch(e=>{if(missing(e)) return null;throw e;});
     fingerprint.update(JSON.stringify([f,bytes===null?null:digest(bytes)]));
@@ -101,15 +102,28 @@ async function review() {
   const commits=(await git('log','--format=%h %s','origin/'+branch+'..HEAD')).trim();
   return {head,files,commits,ignored:added.filter(f=>!editable.includes(f)),stamp:fingerprint.digest('hex')};
 }
-async function publish({stamp,message}) {
+async function checkRemote() {
   if((await git('remote','get-url','--push','origin')).trim()!==remote) throw Error('origin 的推送地址与主页仓库不一致');
   await git('fetch','origin',branch);
   await git('merge-base','--is-ancestor','origin/'+branch,'HEAD').catch(()=>{throw Error('GitHub 有更新。请先在仓库中整合远端提交，再重新预览发布。');});
-  const before=await review();
+}
+const pushGit = (...args)=>git('-c','credential.https://github.com.username=NingXia233','push',...args);
+function pushError(err) {
+  const auth=/authenticat|invalid username|could not read (?:username|password)|interactivity|permission.*denied|403/i.test(err.message);
+  return Error((auth?'请登录本机 Git，再重试同步。':'推送受阻，请检查网络或远端分支后重试。')+'\n'+err.message);
+}
+async function preflight() {
+  await checkRemote();
+  try {await pushGit('--dry-run','origin','HEAD:refs/heads/'+branch);}
+  catch(err){throw pushError(err);}
+}
+async function publish({stamp,message},only) {
+  await checkRemote();
+  const before=await review(only);
   if(!stamp || before.stamp!==stamp) throw Error('待发布内容已改变，请重新查看发布清单');
-  if(!before.files.length && !before.commits) throw Error('没有待同步内容');
+  if(!before.files.length && !before.commits) return {commit:before.head};
   await build();
-  const after=await review();
+  const after=await review(only);
   if(after.stamp!==stamp) throw Error('构建期间文件已改变，请重新检查');
   if(after.files.length) {
     const msg=typeof message==='string' && message.trim() || 'Update site from local studio';
@@ -117,10 +131,12 @@ async function publish({stamp,message}) {
     await git('commit','--only','-m',msg,'--',...after.files);
   }
   const commit=(await git('rev-parse','HEAD')).trim();
-  try { await git('-c','credential.https://github.com.username=NingXia233','push','origin',commit+':refs/heads/'+branch); }
-  catch(err) {throw Error('提交已保存在本机。登录本机 Git 或处理远端分歧后，可以再次发布。\n'+err.message);}
+  try { await pushGit('origin',commit+':refs/heads/'+branch); }
+  catch(err) {throw pushError(err);}
   return {commit};
 }
+const notes=notebook({root,save,review,publish,preflight});
+
 function send(res,status,body,type='application/json; charset=utf-8') {
   res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
   res.end(typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body));
@@ -144,16 +160,26 @@ async function editor(req,res) {
       if(url.pathname==='/api/state') return send(res,200,{files:await listFiles(),preview:previewOrigin,previewError});
       if(url.pathname==='/api/file') return send(res,200,await readFile(url.searchParams.get('file')));
       if(url.pathname==='/api/review') return send(res,200,await review());
-      const asset={'/':'index.html','/studio.js':'studio.js','/studio.css':'studio.css'}[url.pathname];
+      if(url.pathname==='/api/library') return send(res,200,await notes.library());
+      if(url.pathname==='/api/draft') return send(res,200,await notes.get(url.searchParams.get('id')));
+      const asset={'/':'writer.html','/site':'index.html','/writer.css':'writer.css','/writer.js':'writer.js','/studio.js':'studio.js','/studio.css':'studio.css'}[url.pathname];
       if(typeof asset!=='string') return send(res,404,{error:'未找到'});
       res.setHeader('Content-Security-Policy',"default-src 'self'; frame-src "+previewOrigin+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
       return send(res,200,await fs.readFile(path.join(studio,asset)),types[path.extname(asset)]);
     }
     if(req.method!=='POST' || req.headers.origin!==editorOrigin || !req.headers['content-type']?.startsWith('application/json')) return send(res,403,{error:'仅接受本机工作台请求'});
+    if(url.pathname==='/api/render') {
+      const {body:source}=await body(req);
+      if(typeof source!=='string') throw Error('无效的正文');
+      return send(res,200,await notes.render(source));
+    }
     if(busy) return send(res,409,{error:'另一项操作正在进行，请稍后重试'});
     busy=true;
     try {
       const data=await body(req);
+      if(url.pathname==='/api/draft') return send(res,200,await notes.write(data));
+      if(url.pathname==='/api/open-note') return send(res,200,await notes.open(data));
+      if(url.pathname==='/api/sync-note') return send(res,200,await notes.sync(data));
       if(url.pathname==='/api/login') {
         await run('git',['credential-manager','github','login','--username','NingXia233','--browser','--force'],300000);
         return send(res,200,{ok:true});
@@ -169,6 +195,13 @@ async function preview(req,res) {
   if(req.headers.host!==new URL(previewOrigin).host || !['GET','HEAD'].includes(req.method)) return send(res,403,{error:'仅供本机预览'});
   try {
     const url=decodeURIComponent(new URL(req.url,previewOrigin).pathname);
+    const proofFiles={'/__proof/':'proof.html','/__proof/proof.js':'proof.js','/__proof/proof.css':'proof.css'};
+    if(Object.hasOwn(proofFiles,url)) {
+      res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors "+editorOrigin+"; base-uri 'none'; form-action 'none'");
+      const asset=proofFiles[url];
+      return send(res,200,await fs.readFile(path.join(studio,asset)),types[path.extname(asset)]);
+    }
+    if(url==='/assets/vendor/mathjax/tex-svg-full.js') return send(res,200,await fs.readFile(path.join(root,url)),types['.js']);
     if(/[\\:\0]/.test(url)||url.split('/').some(s=>s.startsWith('.'))) throw Error();
     let target=path.join(output,url);
     if(url.endsWith('/')) target=path.join(target,'index.html');

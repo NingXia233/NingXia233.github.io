@@ -4,6 +4,7 @@ title: "Ultracold Atomic Physics"
 author: "Ning Xia"
 description: "冷原子物理学习笔记：两体相互作用、量子气体、拓扑与开放系统。"
 categories: notes
+topic: 冷原子物理
 tags: [documentation]
 image: /assets/img/covers/ultracold-atoms.webp
 image_width: 1672

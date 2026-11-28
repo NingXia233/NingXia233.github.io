@@ -4,6 +4,7 @@ title: "多体物理数值计算：谱函数"
 author: "Ning Xia"
 description: "从张量网络的数值结果出发，思考谱函数与可观测物理量之间的联系。"
 categories: notes
+topic: 数值方法
 tags: [documentation]
 image: /assets/img/covers/spectral-function.webp
 image_width: 1672

@@ -80,3 +80,45 @@
   .reading .guestbook .giscus { margin-top: 1.55rem; }
   .reading .guestbook-fallback { margin-top: .85rem; }
   .reading .footer { margin-top: clamp(2.25rem, 6vw, 4rem); }
+
+/* The original orbital presentation and the reading edition share anchors. */
+.static-figure { display: none; }
+html:not(.art-enabled) .cosmic-home {
+  --paper: #fafbf9; --ink: #26333a; --rule: #cbd3d5; --gold: #245a73;
+  color: var(--ink); background: var(--paper);
+}
+html:not(.art-enabled) .cosmic-home .site-bar { background: #fafbf9f5; border-color: var(--rule); }
+html:not(.art-enabled) .cosmic-home .site-bar :is(.name, .name span, nav a, .reading-toggle) { color: var(--ink); }
+html:not(.art-enabled) .cosmic-home .reading-toggle { border-color: var(--rule); }
+html:not(.art-enabled) .cosmic-home :is(.story-cut, .reading) { background: var(--paper); }
+html:not(.art-enabled) .cosmic-home .story-cut { min-height: 0; border-bottom: 1px solid var(--rule); }
+html:not(.art-enabled) .cosmic-home .shell { max-width: 82rem; }
+html:not(.art-enabled) .cosmic-home .cut-copy { width: 100%; max-width: none; padding-block: clamp(2rem,4vw,3.5rem); }
+html:not(.art-enabled) .cosmic-home #intro .shell { display: grid; grid-template-columns: 1.1fr .9fr; align-items: center; gap: 3rem; padding-block: clamp(1.4rem,4vw,4rem); }
+html:not(.art-enabled) .cosmic-home .scene-heading { font-size: clamp(3.5rem,7vw,6rem); }
+html:not(.art-enabled) .cosmic-home #intro .dek { font-size: clamp(1.15rem,2.15vw,1.65rem); }
+html:not(.art-enabled) .cosmic-home .story-body { color: #53646b; max-width: 38em; margin-bottom: .6rem; }
+html:not(.art-enabled) .cosmic-home .static-figure { display: block; margin: 0; color: #355f73; }
+.static-figure svg { display: block; width: 100%; }
+.static-figure path { fill: none; }
+.static-figure .axes { stroke: #a4b4bc; stroke-width: 1; }
+.static-figure .envelope { stroke: #90a8b3; stroke-width: 1.2; stroke-dasharray: 3 5; }
+.static-figure .signal { stroke: #285a72; stroke-width: 2; }
+.axis-label { fill: #566b77; font: italic 13px Georgia,serif; }
+.static-figure figcaption { border-top: 1px solid var(--rule); padding-top: .7rem; display: flex; gap: 1rem; justify-content: space-between; font-size: .75rem; }
+.static-figure figcaption span { font-family: Georgia,serif; }
+html:not(.art-enabled) .cosmic-home .story-cut:not(#intro) .cut-copy { display: grid; grid-template-columns: minmax(12rem,.8fr) minmax(0,1.25fr); column-gap: 3rem; }
+html:not(.art-enabled) .cosmic-home .story-cut:not(#intro) h2 { grid-row: 1/4; font-size: clamp(1.75rem,3.5vw,3rem); }
+html:not(.art-enabled) .cosmic-home .story-cut:not(#intro) .dek { font-size: 1.13rem; }
+html:not(.art-enabled) .cosmic-home .story-links a { color: var(--gold); }
+html:not(.art-enabled) .cosmic-home .reading { padding-top: 3rem; }
+html:not(.art-enabled) .cosmic-home .reading h2 { font-size: clamp(1.55rem,3.5vw,2.6rem); }
+html:not(.art-enabled) .cosmic-home .atlas-dialog { --gold:#a5cde0; }
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.art-enabled):has(.cosmic-home) { scroll-behavior:smooth; }
+}
+@media (max-width:44rem) {
+  html:not(.art-enabled) .cosmic-home #intro .shell { grid-template-columns: 1fr; gap: 0; padding-bottom: 1.8rem; }
+  html:not(.art-enabled) .cosmic-home .static-figure { max-width: 20rem; width: 100%; }
+  html:not(.art-enabled) .cosmic-home .story-cut:not(#intro) .cut-copy { display: block; }
+}

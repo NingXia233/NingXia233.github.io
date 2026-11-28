@@ -4,6 +4,7 @@ title: "1967年12月4日"
 author: "Ning Xia"
 description: "从杨振宁的一维多体问题出发，梳理置换对称性、两体散射和杨–巴克斯特关系。"
 categories: notes
+topic: 理论物理
 tags: [documentation]
 image: /assets/img/covers/yang-baxter.webp
 image_width: 1672

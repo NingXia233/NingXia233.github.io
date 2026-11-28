@@ -41,6 +41,7 @@ comments:
     term: homepage-guestbook
 
 exclude:
+  - .studio-drafts
   - README.md
   - LICENSE.md
   - lagrange.gemspec

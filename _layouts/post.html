@@ -6,12 +6,13 @@ layout: default
   <nav class="interior-kicker" aria-label="面包屑导航">
     <a href="{{ '/#latest-posts' | relative_url }}">最新文章</a>
     {% if page.categories contains 'notes' %}
-      <span aria-hidden="true">/</span> <a href="{{ '/notes.html' | relative_url }}">物理笔记</a>
+      <span aria-hidden="true">/</span> <a href="{{ '/notes.html' | relative_url }}">学习笔记</a>
+      {% if page.topic %}<span aria-hidden="true">/</span> {{ page.topic | escape }}{% endif %}
     {% elsif page.categories contains 'novel' %}
       <span aria-hidden="true">/</span> <a href="{{ '/novel.html' | relative_url }}">小说</a>
     {% endif %}
   </nav>
-  <h1>{{ page.title }}</h1>
+  <h1>{{ page.title | escape }}</h1>
   {% if site.hide_post_date != true %}
     {% include post-date.html %}
   {% endif %}

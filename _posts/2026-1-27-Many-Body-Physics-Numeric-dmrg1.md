@@ -4,6 +4,7 @@ title: "多体物理数值计算：系统的局部空间与张量网络"
 author: "Ning Xia"
 description: "从局域希尔伯特空间和 Schmidt 分解，理解矩阵乘积态与张量网络。"
 categories: notes
+topic: 数值方法
 tags: [documentation]
 image: /assets/img/covers/tensor-networks.webp
 image_width: 1672

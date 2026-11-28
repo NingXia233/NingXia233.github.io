@@ -4,6 +4,7 @@ title: "机器学习笔记：概论与自动微分"
 author: "Ning Xia"
 description: "从物理问题出发，理解机器学习的表示、优化与泛化；沿计算图推导前向与反向自动微分、神经网络反向传播及变分能量梯度，并用代码核验。"
 categories: notes
+topic: 机器学习
 tags: [documentation]
 image: /assets/img/covers/automatic-differentiation.webp
 image_width: 1672

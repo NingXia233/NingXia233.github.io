@@ -335,3 +335,7 @@ body.interior {
 @media (prefers-reduced-motion: reduce) {
   .interior .interior-main .gallery-item { transition: none; }
 }
+
+.note-topics { display:flex; flex-wrap:wrap; gap:.55rem 1.2rem; margin-bottom:1.4rem; }
+.note-topics a { font: .9rem var(--reading-sans); }
+.note-topics small { color:var(--reading-muted); }
